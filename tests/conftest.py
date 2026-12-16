@@ -1,0 +1,31 @@
+"""Shared pytest fixtures isolating test SQLite DB and simulator state."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from backend.config import settings_manager
+from backend.database.repository import repository
+from backend.monitoring.simulator import simulator
+from backend.schemas import ScenarioType
+
+
+@pytest.fixture(autouse=True)
+def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Point repository and settings to a clean temporary SQLite database per test."""
+    test_db = tmp_path / "test_rootcause.db"
+    settings_manager.update(
+        {
+            "monitoring_mode": "simulated",
+            "anomaly_sensitivity": "medium",
+            "llm_provider": "deterministic",
+            "llm_api_key": "",
+        }
+    )
+    monkeypatch.setattr(settings_manager._settings, "database_path", str(test_db))
+    monkeypatch.setattr(repository, "_explicit_path", str(test_db))
+    simulator.reset(ScenarioType.NORMAL)
+    yield
+    simulator.reset(ScenarioType.NORMAL)

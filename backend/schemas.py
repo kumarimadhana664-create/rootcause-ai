@@ -1,0 +1,242 @@
+"""Pydantic schemas for ROOTCAUSE AI telemetry, anomalies, agents, and incident reports."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+
+def utc_now_iso() -> str:
+    """Return current UTC timestamp in ISO-8601 format."""
+    return datetime.now(timezone.utc).isoformat()
+
+
+class Severity(str, Enum):
+    INFO = "INFO"
+    LOW = "LOW"
+    MEDIUM = "MEDIUM"
+    HIGH = "HIGH"
+    CRITICAL = "CRITICAL"
+
+
+class DataSourceType(str, Enum):
+    SIMULATED = "SIMULATED"
+    REAL = "REAL"
+
+
+class ScenarioType(str, Enum):
+    NORMAL = "normal"
+    CPU_SPIKE = "cpu_spike"
+    MEMORY_INCREASE = "memory_increase"
+    DB_CONNECTION_EXHAUSTION = "db_connection_exhaustion"
+    API_LATENCY_INCREASE = "api_latency_increase"
+    HTTP_500_SPIKE = "http_500_spike"
+    DISK_ANOMALY = "disk_anomaly"
+    NETWORK_LATENCY_INCREASE = "network_latency_increase"
+    CORRELATED_MULTI_ANOMALY = "correlated_multi_anomaly"
+
+
+class MetricSample(BaseModel):
+    timestamp: str = Field(default_factory=utc_now_iso)
+    service: str = "checkout-api"
+    data_source: DataSourceType = DataSourceType.SIMULATED
+    scenario: str = "normal"
+    cpu_usage: float = 0.0
+    memory_usage: float = 0.0
+    disk_usage: float = 0.0
+    network_traffic_mbps: float = 0.0
+    network_latency_ms: float = 0.0
+    api_response_time_ms: float = 0.0
+    http_error_rate_pct: float = 0.0
+    db_latency_ms: float = 0.0
+    db_connection_usage_pct: float = 0.0
+    db_active_connections: int = 0
+    db_max_connections: int = 100
+
+
+class LogEntry(BaseModel):
+    timestamp: str
+    service: str
+    level: Literal["INFO", "WARN", "ERROR", "CRITICAL"]
+    message: str
+    data_source: DataSourceType = DataSourceType.SIMULATED
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class SystemEvent(BaseModel):
+    timestamp: str
+    service: str
+    event_type: str
+    description: str
+    data_source: DataSourceType = DataSourceType.SIMULATED
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class ServiceHealth(BaseModel):
+    service: str
+    status: Literal["healthy", "degraded", "critical", "unknown"]
+    dependencies: list[str] = Field(default_factory=list)
+    data_source: DataSourceType = DataSourceType.SIMULATED
+    details: str = ""
+
+
+class MonitoringSnapshot(BaseModel):
+    snapshot_id: str
+    timestamp: str = Field(default_factory=utc_now_iso)
+    data_source: DataSourceType = DataSourceType.SIMULATED
+    scenario: str = "normal"
+    metrics: MetricSample
+    history: list[MetricSample] = Field(default_factory=list)
+    behavior_changes: list[str] = Field(default_factory=list)
+    monitoring_events: list[SystemEvent] = Field(default_factory=list)
+    prometheus_status: str = "disabled"
+
+
+class AnomalyRecord(BaseModel):
+    metric_name: str
+    observed_value: float
+    expected_baseline: float
+    unit: str = ""
+    deviation_score: float = 0.0
+    isolation_score: float = 0.0
+    detection_method: str = "statistical+isolation_forest"
+    detection_timestamp: str = Field(default_factory=utc_now_iso)
+    severity: Severity = Severity.MEDIUM
+    explanation: str
+
+
+class TimelineEntry(BaseModel):
+    timestamp: str
+    source: str
+    event: str
+    severity: str = "INFO"
+    data_source: DataSourceType = DataSourceType.SIMULATED
+
+
+class EvidenceItem(BaseModel):
+    source_type: Literal["metric", "log", "event", "dependency", "health"]
+    summary: str
+    details: str
+    timestamp: str
+    data_source: DataSourceType = DataSourceType.SIMULATED
+    corroborates: bool = True
+
+
+class InvestigationFindings(BaseModel):
+    incident_id: str
+    investigation_timestamp: str = Field(default_factory=utc_now_iso)
+    data_source: DataSourceType = DataSourceType.SIMULATED
+    related_logs: list[LogEntry] = Field(default_factory=list)
+    related_metrics: dict[str, Any] = Field(default_factory=dict)
+    correlated_events: list[SystemEvent] = Field(default_factory=list)
+    service_health: list[ServiceHealth] = Field(default_factory=list)
+    deployment_history: list[SystemEvent] = Field(default_factory=list)
+    dependency_chain: list[str] = Field(default_factory=list)
+    timeline: list[TimelineEntry] = Field(default_factory=list)
+    evidence_items: list[EvidenceItem] = Field(default_factory=list)
+    unavailable_sources: list[str] = Field(default_factory=list)
+    summary: str = ""
+
+
+class RootCauseDiagnosis(BaseModel):
+    affected_service: str
+    affected_component: str
+    probable_root_cause: str
+    symptom_vs_cause: str
+    detailed_explanation: str
+    causal_chain: list[str] = Field(default_factory=list)
+    alternative_possible_causes: list[str] = Field(default_factory=list)
+    reasoning_mode: Literal["deterministic", "llm_assisted"] = "deterministic"
+    llm_provider_used: str = "deterministic"
+
+
+class ConfidenceAssessment(BaseModel):
+    confidence_score: int = Field(ge=0, le=100)
+    confidence_label: Literal["LOW", "MODERATE", "HIGH"]
+    confidence_explanation: str
+    score_breakdown: dict[str, int] = Field(default_factory=dict)
+    supporting_evidence: list[str] = Field(default_factory=list)
+    conflicting_signals: list[str] = Field(default_factory=list)
+    missing_evidence: list[str] = Field(default_factory=list)
+    confirmed_observations: list[str] = Field(default_factory=list)
+    probable_explanations: list[str] = Field(default_factory=list)
+    unverified_hypotheses: list[str] = Field(default_factory=list)
+
+
+class AgentExecutionRecord(BaseModel):
+    agent_name: str
+    current_task: str
+    execution_status: Literal["completed", "skipped", "failed", "timed_out"]
+    findings: str
+    execution_timestamp: str = Field(default_factory=utc_now_iso)
+    duration_ms: float = 0.0
+    output: dict[str, Any] = Field(default_factory=dict)
+
+
+class ReadOnlyVerification(BaseModel):
+    read_only_enforced: bool = True
+    external_http_methods_allowed: list[str] = Field(default_factory=lambda: ["GET"])
+    write_operations_attempted: int = 0
+    remediation_commands_executed: int = 0
+    verification_status: str = "VERIFIED READ-ONLY: External GET-only queries; zero mutations executed."
+
+
+class IncidentReport(BaseModel):
+    incident_id: str
+    incident_timestamp: str
+    severity: Severity
+    affected_service: str
+    affected_component: str
+    data_source: DataSourceType
+    scenario: str = "normal"
+    investigation_status: Literal["completed", "partial", "failed"] = "completed"
+    diagnosis_status: Literal["diagnosed", "inconclusive"] = "diagnosed"
+    detected_abnormal_signal: str
+    observed_metric: str
+    expected_baseline: str
+    anomalies: list[AnomalyRecord] = Field(default_factory=list)
+    investigation_summary: str
+    probable_root_cause: str
+    detailed_explanation: str
+    supporting_evidence: list[str] = Field(default_factory=list)
+    correlated_events: list[str] = Field(default_factory=list)
+    alternative_possible_causes: list[str] = Field(default_factory=list)
+    confidence_score: int = Field(ge=0, le=100)
+    confidence_explanation: str
+    missing_evidence: list[str] = Field(default_factory=list)
+    conflicting_signals: list[str] = Field(default_factory=list)
+    confirmed_observations: list[str] = Field(default_factory=list)
+    probable_explanations: list[str] = Field(default_factory=list)
+    unverified_hypotheses: list[str] = Field(default_factory=list)
+    timeline: list[TimelineEntry] = Field(default_factory=list)
+    related_logs: list[LogEntry] = Field(default_factory=list)
+    agent_executions: list[AgentExecutionRecord] = Field(default_factory=list)
+    read_only_verification_status: str = (
+        "VERIFIED READ-ONLY: External GET-only queries; zero infrastructure mutations."
+    )
+
+
+class WorkflowRunResponse(BaseModel):
+    status: Literal["no_anomaly", "incident_created", "error"]
+    snapshot: MonitoringSnapshot
+    anomalies: list[AnomalyRecord] = Field(default_factory=list)
+    incident: IncidentReport | None = None
+    agent_executions: list[AgentExecutionRecord] = Field(default_factory=list)
+    message: str = ""
+
+
+class SettingsUpdateRequest(BaseModel):
+    environment: str | None = None
+    monitoring_mode: Literal["simulated", "prometheus"] | None = None
+    monitoring_interval_seconds: int | None = Field(default=None, ge=1, le=300)
+    prometheus_url: str | None = None
+    prometheus_timeout_seconds: float | None = Field(default=None, ge=0.5, le=30.0)
+    anomaly_sensitivity: Literal["low", "medium", "high"] | None = None
+    llm_provider: Literal["deterministic", "ollama", "openai", "gemini", "anthropic"] | None = None
+    llm_model: str | None = None
+    llm_api_key: str | None = None
+    ollama_base_url: str | None = None
+    ui_theme: Literal["light", "dark"] | None = None

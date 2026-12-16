@@ -1,0 +1,36 @@
+{
+  "scenario": "db_connection_exhaustion",
+  "description": "Flagship demonstration dataset: normal CPU and memory while DB connections, DB latency, and API latency climb.",
+  "data_source": "SIMULATED",
+  "sample_metrics": {
+    "service": "checkout-api",
+    "cpu_usage": 29.4,
+    "memory_usage": 47.2,
+    "disk_usage": 52.1,
+    "network_traffic_mbps": 118.6,
+    "network_latency_ms": 4.8,
+    "api_response_time_ms": 1840.0,
+    "http_error_rate_pct": 5.4,
+    "db_latency_ms": 485.0,
+    "db_connection_usage_pct": 97.0,
+    "db_active_connections": 97,
+    "db_max_connections": 100
+  },
+  "sample_logs": [
+    {
+      "service": "checkout-api",
+      "level": "WARN",
+      "message": "[SIMULATED] HikariPool-1 connection acquisition slow; active=97/100 (97.0%)"
+    },
+    {
+      "service": "orders-db",
+      "level": "WARN",
+      "message": "[SIMULATED] High active backend count near max_connections=100; query wait latency=485.0ms"
+    },
+    {
+      "service": "checkout-api",
+      "level": "ERROR",
+      "message": "[SIMULATED] DatabaseTimeoutException: Timeout waiting for connection from pool after 1500ms; API p95=1840.0ms"
+    }
+  ]
+}

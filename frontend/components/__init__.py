@@ -1,0 +1,1 @@
+"""Frontend chart components package."""
