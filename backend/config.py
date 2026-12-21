@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from threading import Lock
 from typing import Literal
@@ -29,6 +28,9 @@ class AppSettings(BaseSettings):
 
     api_host: str = "127.0.0.1"
     api_port: int = 8000
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:8501", "http://127.0.0.1:8501"]
+    )
 
     database_path: str = str(BASE_DIR / "data" / "rootcause_incidents.db")
 
@@ -37,6 +39,7 @@ class AppSettings(BaseSettings):
 
     prometheus_url: str = "http://localhost:9090"
     prometheus_timeout_seconds: float = Field(default=4.0, ge=0.5, le=30.0)
+    prometheus_allowed_hosts: list[str] = Field(default_factory=list)
     prometheus_queries: dict[str, str] = Field(
         default_factory=lambda: {
             "cpu_usage": '100 - (avg by (instance) (irate(node_cpu_seconds_total{mode="idle"}[2m])) * 100)',

@@ -6,6 +6,7 @@ import time
 import uuid
 
 from backend.config import settings_manager
+from backend.database.repository import repository
 from backend.monitoring.prometheus_client import prometheus_client
 from backend.monitoring.simulator import simulator
 from backend.schemas import (
@@ -36,7 +37,7 @@ class MonitoringAgent:
 
         if sample_override is not None:
             latest = sample_override
-            history = list(history_override) if history_override is not None else simulator.get_history(60)
+            history = list(history_override) if history_override is not None else []
             if not history or history[-1].timestamp != latest.timestamp:
                 history.append(latest)
             data_source = latest.data_source
@@ -45,7 +46,8 @@ class MonitoringAgent:
             prom_sample, prom_msg = prometheus_client.collect_metrics()
             if prom_sample is not None:
                 latest = prom_sample
-                history = simulator.get_history(40) + [latest]
+                real_history = repository.list_metric_snapshots(limit=60, data_source=DataSourceType.REAL)
+                history = real_history + [latest]
                 data_source = DataSourceType.REAL
                 prom_status = prom_msg
             else:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import sys
 from pathlib import Path
 
@@ -49,7 +50,6 @@ if "ui_theme" not in st.session_state:
 theme_mode = st.session_state["ui_theme"]
 st.markdown(inject_enterprise_css(theme_mode), unsafe_allow_html=True)
 
-health = api_client.get_health()
 incidents = api_client.list_incidents()
 active_count = len(incidents)
 critical_count = sum(1 for i in incidents if i["severity"] == "CRITICAL")
@@ -81,13 +81,14 @@ conn_label = "FastAPI Connected" if api_client.api_connected else "In-Process En
 conn_pill_class = "rc-pill-info" if api_client.api_connected else "rc-pill"
 alert_pill_class = "rc-pill-danger" if critical_count > 0 else ("rc-pill-warn" if active_count > 0 else "rc-pill")
 
+env_escaped = html.escape(str(settings.get("environment", "production-sim")))
 st.markdown(
     f"""
     <div class="rc-topbar">
         <div class="rc-brand">
             <span class="rc-brand-mark">RC</span>
             <span class="rc-brand-title">ROOTCAUSE AI</span>
-            <span class="rc-brand-sub">Env: {settings.get("environment", "production-sim")}</span>
+            <span class="rc-brand-sub">Env: {env_escaped}</span>
         </div>
         <div class="rc-topbar-meta">
             <span class="rc-pill rc-pill-readonly">READ-ONLY MODE</span>

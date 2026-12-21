@@ -54,6 +54,8 @@ class AnomalyDetector:
 
     def __init__(self) -> None:
         self._feature_fields = [spec.field for spec in METRIC_SPECS]
+        self._cached_if_key: tuple[int, tuple[float, ...]] | None = None
+        self._cached_if_model: IsolationForest | None = None
 
     @staticmethod
     def _safe_float(value: object) -> float | None:
@@ -65,41 +67,49 @@ class AnomalyDetector:
         except (TypeError, ValueError):
             return None
 
+    def _select_baseline(self, history: list[MetricSample]) -> list[MetricSample]:
+        """Select baseline window avoiding pollution from recent outage samples."""
+        if len(history) <= 1:
+            return []
+        prior = history[:-1]
+        normal_like = [s for s in prior if s.scenario == "normal"]
+        if len(normal_like) >= 8:
+            return normal_like
+        if len(prior) >= 16:
+            return prior[: max(12, len(prior) // 2)]
+        return prior
+
     def _compute_isolation_score(
         self,
         current: MetricSample,
         history: list[MetricSample],
     ) -> tuple[bool, float]:
-        """Run scikit-learn IsolationForest on multivariate metric history."""
-        if len(history) < 12:
+        """Run cached scikit-learn IsolationForest on multivariate metric history."""
+        train_samples = self._select_baseline(history)
+        if len(train_samples) < 12:
             return False, 0.0
 
-        # Use earlier baseline points so recent anomaly ticks do not pollute training
-        baseline_window = history[:-1] if len(history) > 15 else history
-        normal_like = [
-            s for s in baseline_window if s.scenario == "normal"
+        rows = [
+            [self._safe_float(getattr(s, f, 0.0)) or 0.0 for f in self._feature_fields]
+            for s in train_samples
         ]
-        train_samples = normal_like if len(normal_like) >= 12 else baseline_window[: max(12, len(baseline_window) // 2)]
-
-        rows: list[list[float]] = []
-        for s in train_samples:
-            row = [self._safe_float(getattr(s, f, 0.0)) or 0.0 for f in self._feature_fields]
-            rows.append(row)
-
         current_row = [self._safe_float(getattr(current, f, 0.0)) or 0.0 for f in self._feature_fields]
         X_train = np.array(rows, dtype=float)
         X_curr = np.array([current_row], dtype=float)
+        cache_key = (len(train_samples), tuple(round(float(m), 1) for m in X_train.mean(axis=0)))
 
         try:
-            model = IsolationForest(
-                n_estimators=80,
-                contamination=0.05,
-                random_state=42,
-            )
-            model.fit(X_train)
-            pred = int(model.predict(X_curr)[0])
-            # decision_function: negative values indicate outliers
-            raw_score = float(model.decision_function(X_curr)[0])
+            if self._cached_if_model is None or self._cached_if_key != cache_key:
+                model = IsolationForest(
+                    n_estimators=80,
+                    contamination=0.05,
+                    random_state=42,
+                )
+                model.fit(X_train)
+                self._cached_if_model = model
+                self._cached_if_key = cache_key
+            pred = int(self._cached_if_model.predict(X_curr)[0])
+            raw_score = float(self._cached_if_model.decision_function(X_curr)[0])
             normalized = round(max(0.0, min(1.0, 0.5 - raw_score)), 4)
             return pred == -1, normalized
         except Exception:
@@ -117,9 +127,8 @@ class AnomalyDetector:
 
         is_if_outlier, if_score = self._compute_isolation_score(current, history)
 
-        # Build baseline slice from normal-like historical points when available
-        normal_hist = [s for s in history[:-1] if s.scenario == "normal"]
-        baseline_samples = normal_hist if len(normal_hist) >= 8 else history[:-1]
+        # Build baseline slice avoiding outage pollution
+        baseline_samples = self._select_baseline(history)
 
         anomalies: list[AnomalyRecord] = []
         now_iso = utc_now_iso()
@@ -151,15 +160,22 @@ class AnomalyDetector:
             # Require either clear operational threshold breach OR strong statistical+IF signal
             breaches_threshold = observed >= warn_t
             strong_stat_outlier = abs_z >= z_limit and observed > baseline_mean * 1.35 and is_if_outlier
+            strong_drop_outlier = (
+                spec.field == "network_traffic_mbps"
+                and baseline_mean > 10.0
+                and observed < baseline_mean * 0.35
+                and abs_z >= z_limit
+                and is_if_outlier
+            )
 
-            if not breaches_threshold and not strong_stat_outlier:
+            if not breaches_threshold and not strong_stat_outlier and not strong_drop_outlier:
                 continue
 
             if observed >= crit_t or abs_z >= 10.0:
                 severity = Severity.CRITICAL
             elif observed >= high_t or abs_z >= 7.0:
                 severity = Severity.HIGH
-            elif observed >= warn_t or abs_z >= 4.5:
+            elif observed >= warn_t or abs_z >= 4.5 or strong_drop_outlier:
                 severity = Severity.MEDIUM
             elif abs_z >= 3.0:
                 severity = Severity.LOW
@@ -183,7 +199,7 @@ class AnomalyDetector:
                     expected_baseline=round(baseline_mean, 2),
                     unit=spec.unit,
                     deviation_score=round(abs_z, 2),
-                    isolation_score=if_score,
+                    isolation_score=if_score if abs_z >= 2.0 else 0.0,
                     detection_method=method,
                     detection_timestamp=now_iso,
                     severity=severity,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime, timedelta, timezone
 
 from backend.monitoring.simulator import SERVICE_DEPENDENCIES, simulator
 from backend.schemas import (
@@ -18,6 +19,16 @@ from backend.schemas import (
     TimelineEntry,
     utc_now_iso,
 )
+
+
+def _within_window(ts_str: str, center: datetime, minutes: int = 5) -> bool:
+    try:
+        ts = datetime.fromisoformat(ts_str)
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        return abs(ts - center) <= timedelta(minutes=minutes)
+    except ValueError:
+        return True
 
 
 class InvestigationAgent:
@@ -37,10 +48,19 @@ class InvestigationAgent:
         data_source = snapshot.data_source
         unavailable_sources: list[str] = []
 
+        try:
+            snap_dt = datetime.fromisoformat(snapshot.timestamp)
+            if snap_dt.tzinfo is None:
+                snap_dt = snap_dt.replace(tzinfo=timezone.utc)
+        except ValueError:
+            snap_dt = datetime.now(timezone.utc)
+
         if logs_override is not None:
             raw_logs = list(logs_override)
         elif data_source == DataSourceType.SIMULATED:
-            raw_logs = simulator.get_logs(limit=40)
+            raw_logs = [
+                l for l in simulator.get_logs(limit=40) if _within_window(l.timestamp, snap_dt, minutes=2)
+            ]
         else:
             # In real Prometheus-only mode, do NOT fabricate logs!
             raw_logs = []
@@ -51,7 +71,10 @@ class InvestigationAgent:
         if events_override is not None:
             raw_events = list(events_override)
         elif data_source == DataSourceType.SIMULATED:
-            raw_events = simulator.get_events(limit=40) + snapshot.monitoring_events
+            recent_events = [
+                e for e in simulator.get_events(limit=40) if _within_window(e.timestamp, snap_dt, minutes=5)
+            ]
+            raw_events = recent_events + snapshot.monitoring_events
         else:
             raw_events = list(snapshot.monitoring_events)
             unavailable_sources.append(
@@ -73,22 +96,22 @@ class InvestigationAgent:
             e for e in raw_events if e.event_type not in {"baseline_verification", "scenario_selected"}
         ][-10:]
 
+        primary_svc = snapshot.metrics.service
         if data_source == DataSourceType.SIMULATED:
             service_health: list[ServiceHealth] = simulator.get_service_health(snapshot.metrics)
+            deps = SERVICE_DEPENDENCIES.get(primary_svc, [])
+            dependency_chain = [primary_svc] + deps if deps else [primary_svc]
         else:
             service_health = [
                 ServiceHealth(
-                    service=snapshot.metrics.service,
+                    service=primary_svc,
                     status="degraded" if anomalies else "healthy",
                     dependencies=[],
                     data_source=DataSourceType.REAL,
                     details="Derived solely from live Prometheus GET metrics.",
                 )
             ]
-
-        primary_svc = snapshot.metrics.service
-        deps = SERVICE_DEPENDENCIES.get(primary_svc, [])
-        dependency_chain = [primary_svc] + deps if deps else [primary_svc]
+            dependency_chain = [primary_svc]
 
         # Build chronological timeline from real/simulated observations
         timeline: list[TimelineEntry] = []

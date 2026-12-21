@@ -12,7 +12,7 @@ from backend.database.repository import repository
 from backend.monitoring.prometheus_client import prometheus_client
 from backend.monitoring.simulator import SCENARIO_DESCRIPTIONS, SERVICE_DEPENDENCIES, simulator
 from backend.reports.report_generator import generate_incident_pdf, generate_incidents_csv
-from backend.schemas import IncidentReport, SettingsUpdateRequest
+from backend.schemas import DataSourceType, SettingsUpdateRequest
 from backend.workflows.incident_workflow import run_incident_workflow
 
 
@@ -103,11 +103,27 @@ class BackendClient:
             "read_only": True,
         }
 
-    def get_live_metrics(self, advance: bool = True) -> dict[str, Any]:
+    def get_live_metrics(self, advance: bool = False) -> dict[str, Any]:
         data = self._get("/api/v1/metrics/live", params={"advance": str(advance).lower()})
         if data is not None:
             return data
-        latest = simulator.tick() if advance else (simulator.get_history(1)[-1])
+        cfg = settings_manager.get()
+        if cfg.monitoring_mode == "prometheus":
+            sample, prom_msg = prometheus_client.collect_metrics()
+            if sample is not None:
+                repository.save_metric_snapshot(sample)
+                hist = repository.list_metric_snapshots(limit=80, data_source=DataSourceType.REAL)
+                return {
+                    "data_source": sample.data_source.value,
+                    "prometheus_status": prom_msg,
+                    "latest": sample.model_dump(),
+                    "history": [m.model_dump() for m in hist],
+                    "logs": [],
+                    "events": [],
+                    "service_health": [],
+                }
+        hist = simulator.get_history(1)
+        latest = simulator.tick() if (advance or not hist) else hist[-1]
         return {
             "data_source": latest.data_source.value,
             "prometheus_status": "disabled (SIMULATED mode)",

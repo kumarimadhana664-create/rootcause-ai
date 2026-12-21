@@ -53,8 +53,8 @@ class MetricSample(BaseModel):
     http_error_rate_pct: float = 0.0
     db_latency_ms: float = 0.0
     db_connection_usage_pct: float = 0.0
-    db_active_connections: int = 0
-    db_max_connections: int = 100
+    db_active_connections: int | None = None
+    db_max_connections: int | None = None
 
 
 class LogEntry(BaseModel):
@@ -221,7 +221,7 @@ class IncidentReport(BaseModel):
 
 class WorkflowRunResponse(BaseModel):
     status: Literal["no_anomaly", "incident_created", "error"]
-    snapshot: MonitoringSnapshot
+    snapshot: MonitoringSnapshot | None = None
     anomalies: list[AnomalyRecord] = Field(default_factory=list)
     incident: IncidentReport | None = None
     agent_executions: list[AgentExecutionRecord] = Field(default_factory=list)

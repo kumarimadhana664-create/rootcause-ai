@@ -9,6 +9,8 @@ Security policy:
 
 from __future__ import annotations
 
+import ipaddress
+import math
 from urllib.parse import urlparse
 
 import httpx
@@ -22,6 +24,7 @@ class ReadOnlyViolationError(PermissionError):
 
 
 ALLOWED_HTTP_METHODS = frozenset({"GET"})
+BLOCKED_METADATA_HOSTS = frozenset({"metadata.google.internal", "metadata.internal"})
 
 
 class ReadOnlyPrometheusClient:
@@ -32,7 +35,7 @@ class ReadOnlyPrometheusClient:
 
     @staticmethod
     def validate_read_only_request(method: str, url: str) -> None:
-        """Enforce GET-only HTTP methods and valid HTTP(S) schemes."""
+        """Enforce GET-only HTTP methods, valid HTTP(S) schemes, and SSRF protections."""
         normalized_method = (method or "").strip().upper()
         if normalized_method not in ALLOWED_HTTP_METHODS:
             raise ReadOnlyViolationError(
@@ -40,13 +43,28 @@ class ReadOnlyPrometheusClient:
                 "Only HTTP GET is permitted in READ-ONLY MODE."
             )
         parsed = urlparse(url)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc or not parsed.hostname:
             raise ValueError(f"Invalid Prometheus URL: '{url}'")
+
+        hostname = parsed.hostname.lower()
+        if hostname in BLOCKED_METADATA_HOSTS:
+            raise ReadOnlyViolationError(f"Blocked metadata endpoint host: '{hostname}'")
+
+        try:
+            ip = ipaddress.ip_address(hostname)
+            if ip.is_link_local or ip.is_multicast:
+                raise ReadOnlyViolationError(f"Blocked link-local/multicast IP: '{hostname}'")
+        except ValueError:
+            pass  # Domain name, not an IP literal
+
+        allowed = [h.strip().lower() for h in settings_manager.get().prometheus_allowed_hosts if h.strip()]
+        if allowed and hostname not in allowed:
+            raise ReadOnlyViolationError(f"Host '{hostname}' is not in prometheus_allowed_hosts.")
 
     def _get_json(self, url: str, params: dict | None = None, timeout: float = 4.0) -> dict:
         """Execute a strictly validated HTTP GET request."""
         self.validate_read_only_request("GET", url)
-        client_kwargs: dict = {"timeout": timeout}
+        client_kwargs: dict = {"timeout": timeout, "follow_redirects": False}
         if self._transport is not None:
             client_kwargs["transport"] = self._transport
         with httpx.Client(**client_kwargs) as client:
@@ -92,7 +110,7 @@ class ReadOnlyPrometheusClient:
             return None
         try:
             val = float(value_pair[1])
-            if val != val:  # NaN check
+            if math.isnan(val) or math.isinf(val):
                 return None
             return round(val, 2)
         except (TypeError, ValueError):
@@ -123,7 +141,6 @@ class ReadOnlyPrometheusClient:
             reason = "; ".join(errors[:2]) if errors else "No time-series data returned"
             return None, f"Prometheus unreachable or empty ({reason})"
 
-        db_conn_pct = collected.get("db_connection_usage_pct", 0.0)
         sample = MetricSample(
             timestamp=utc_now_iso(),
             service="prometheus-monitored",
@@ -133,13 +150,13 @@ class ReadOnlyPrometheusClient:
             memory_usage=collected.get("memory_usage", 0.0),
             disk_usage=collected.get("disk_usage", 0.0),
             network_traffic_mbps=collected.get("network_traffic_mbps", 0.0),
-            network_latency_ms=0.0,
+            network_latency_ms=collected.get("network_latency_ms", 0.0),
             api_response_time_ms=collected.get("api_response_time_ms", 0.0),
             http_error_rate_pct=collected.get("http_error_rate_pct", 0.0),
             db_latency_ms=collected.get("db_latency_ms", 0.0),
-            db_connection_usage_pct=db_conn_pct,
-            db_active_connections=int(round(db_conn_pct)),
-            db_max_connections=100,
+            db_connection_usage_pct=collected.get("db_connection_usage_pct", 0.0),
+            db_active_connections=None,
+            db_max_connections=None,
         )
         return sample, f"Collected {len(collected)} REAL metrics via GET-only Prometheus API"
 

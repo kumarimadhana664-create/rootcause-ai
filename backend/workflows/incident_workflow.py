@@ -56,10 +56,13 @@ class IncidentGraphState(TypedDict, total=False):
 
 
 def _execute_with_timeout(fn: Callable[..., Any], timeout_s: float, *args: Any, **kwargs: Any) -> Any:
-    """Execute an agent step with a hard timeout."""
-    with ThreadPoolExecutor(max_workers=1) as pool:
+    """Execute an agent step with a hard non-blocking timeout."""
+    pool = ThreadPoolExecutor(max_workers=1)
+    try:
         future = pool.submit(fn, *args, **kwargs)
         return future.result(timeout=timeout_s)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def _node_monitor(state: IncidentGraphState) -> dict[str, Any]:
@@ -114,6 +117,20 @@ def _node_anomaly(state: IncidentGraphState) -> dict[str, Any]:
             "anomalies": anomalies,
             "incident_id": incident_id,
             "agent_executions": executions,
+        }
+    except FuturesTimeoutError:
+        rec = AgentExecutionRecord(
+            agent_name=anomaly_agent.name,
+            current_task="Detect anomalies",
+            execution_status="timed_out",
+            findings=f"Anomaly Detection Agent timed out after {timeout_s}s.",
+            execution_timestamp=utc_now_iso(),
+        )
+        return {
+            "anomalies": [],
+            "agent_executions": list(state.get("agent_executions", [])) + [rec],
+            "status": "error",
+            "message": rec.findings,
         }
     except Exception as exc:
         rec = AgentExecutionRecord(
@@ -180,6 +197,24 @@ def _node_investigate(state: IncidentGraphState) -> dict[str, Any]:
         )
         executions = list(state.get("agent_executions", [])) + [record]
         return {"findings": findings, "agent_executions": executions}
+    except FuturesTimeoutError:
+        rec = AgentExecutionRecord(
+            agent_name=investigation_agent.name,
+            current_task="Investigate logs and events",
+            execution_status="timed_out",
+            findings=f"Investigation Agent timed out after {timeout_s}s.",
+            execution_timestamp=utc_now_iso(),
+        )
+        fallback_findings = InvestigationFindings(
+            incident_id=incident_id,
+            data_source=state["snapshot"].data_source,
+            unavailable_sources=[rec.findings],
+            summary=rec.findings,
+        )
+        return {
+            "findings": fallback_findings,
+            "agent_executions": list(state.get("agent_executions", [])) + [rec],
+        }
     except Exception as exc:
         rec = AgentExecutionRecord(
             agent_name=investigation_agent.name,
@@ -212,6 +247,26 @@ def _node_diagnose(state: IncidentGraphState) -> dict[str, Any]:
         )
         executions = list(state.get("agent_executions", [])) + [record]
         return {"diagnosis": diagnosis, "agent_executions": executions}
+    except FuturesTimeoutError:
+        rec = AgentExecutionRecord(
+            agent_name=root_cause_agent.name,
+            current_task="Diagnose root cause",
+            execution_status="timed_out",
+            findings=f"Root Cause Agent timed out after {timeout_s}s.",
+            execution_timestamp=utc_now_iso(),
+        )
+        fallback_diag = RootCauseDiagnosis(
+            affected_service=state["snapshot"].metrics.service,
+            affected_component="unknown",
+            probable_root_cause=rec.findings,
+            symptom_vs_cause="Unable to distinguish symptom from cause due to timeout.",
+            detailed_explanation=rec.findings,
+            alternative_possible_causes=["Manual review required due to agent timeout"],
+        )
+        return {
+            "diagnosis": fallback_diag,
+            "agent_executions": list(state.get("agent_executions", [])) + [rec],
+        }
     except Exception as exc:
         rec = AgentExecutionRecord(
             agent_name=root_cause_agent.name,
@@ -255,6 +310,19 @@ def _node_evidence(state: IncidentGraphState) -> dict[str, Any]:
             "agent_executions": report.agent_executions,
             "status": "incident_created",
             "message": f"Incident {report.incident_id} diagnosed with {report.confidence_score}/100 confidence.",
+        }
+    except FuturesTimeoutError:
+        rec = AgentExecutionRecord(
+            agent_name=evidence_agent.name,
+            current_task="Score confidence and compile report",
+            execution_status="timed_out",
+            findings=f"Evidence Agent timed out after {timeout_s}s.",
+            execution_timestamp=utc_now_iso(),
+        )
+        return {
+            "agent_executions": prior + [rec],
+            "status": "error",
+            "message": rec.findings,
         }
     except Exception as exc:
         rec = AgentExecutionRecord(
@@ -353,7 +421,7 @@ def run_incident_workflow(
 
     return WorkflowRunResponse(
         status=status,  # type: ignore[arg-type]
-        snapshot=final_state["snapshot"],
+        snapshot=final_state.get("snapshot"),
         anomalies=final_state.get("anomalies", []),
         incident=final_state.get("report"),
         agent_executions=final_state.get("agent_executions", []),

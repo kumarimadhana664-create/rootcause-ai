@@ -122,10 +122,22 @@ def generate_incident_pdf(report: IncidentReport) -> bytes:
     add_section("Missing Evidence & Observability Gaps", report.missing_evidence)
 
     if report.timeline:
+        cell_style = ParagraphStyle(
+            "RC_TableCell",
+            parent=styles["Normal"],
+            fontSize=7.5,
+            leading=10,
+            textColor=colors.HexColor("#1F2937"),
+        )
         story.append(Paragraph("Incident Timeline", section_style))
         tl_rows = [["Timestamp", "Source", "Event", "Severity"]]
         for entry in report.timeline[:15]:
-            tl_rows.append([entry.timestamp[:19], entry.source, entry.event[:110], entry.severity])
+            tl_rows.append([
+                Paragraph(escape(entry.timestamp[:19]), cell_style),
+                Paragraph(escape(entry.source), cell_style),
+                Paragraph(escape(entry.event[:200]), cell_style),
+                Paragraph(escape(entry.severity), cell_style),
+            ])
         tl_table = Table(tl_rows, colWidths=[1.3 * inch, 1.3 * inch, 3.6 * inch, 0.9 * inch])
         tl_table.setStyle(
             TableStyle(
@@ -142,6 +154,13 @@ def generate_incident_pdf(report: IncidentReport) -> bytes:
 
     doc.build(story)
     return buffer.getvalue()
+
+
+def _csv_safe(value: object) -> str:
+    text = str(value)
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + text
+    return text
 
 
 def generate_incidents_csv(incidents: list[IncidentReport]) -> str:
@@ -170,21 +189,21 @@ def generate_incidents_csv(incidents: list[IncidentReport]) -> str:
     for inc in incidents:
         writer.writerow(
             [
-                inc.incident_id,
-                inc.incident_timestamp,
-                inc.severity.value,
-                inc.affected_service,
-                inc.affected_component,
-                inc.data_source.value,
-                inc.scenario,
-                inc.detected_abnormal_signal,
-                inc.observed_metric,
-                inc.expected_baseline,
-                inc.probable_root_cause,
-                inc.confidence_score,
-                inc.diagnosis_status,
-                inc.investigation_status,
-                inc.read_only_verification_status,
+                _csv_safe(inc.incident_id),
+                _csv_safe(inc.incident_timestamp),
+                _csv_safe(inc.severity.value),
+                _csv_safe(inc.affected_service),
+                _csv_safe(inc.affected_component),
+                _csv_safe(inc.data_source.value),
+                _csv_safe(inc.scenario),
+                _csv_safe(inc.detected_abnormal_signal),
+                _csv_safe(inc.observed_metric),
+                _csv_safe(inc.expected_baseline),
+                _csv_safe(inc.probable_root_cause),
+                _csv_safe(inc.confidence_score),
+                _csv_safe(inc.diagnosis_status),
+                _csv_safe(inc.investigation_status),
+                _csv_safe(inc.read_only_verification_status),
             ]
         )
     return output.getvalue()

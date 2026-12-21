@@ -120,12 +120,13 @@ class ConfidenceEngine:
             missing.append("Service dependency health status was unavailable or reported healthy.")
         breakdown["topology_alignment"] = topo_pts
 
-        # 5. Discriminative check & conflicting signals (up to +10 bonus, or penalty)
-        discriminative_pts = 10
+        # 5. Discriminative check & conflicting signals (bounded 0 - 10 pts)
+        consistency_pts = 10
         anomaly_names = {a.metric_name for a in anomalies}
+        cause_lower = diagnosis.probable_root_cause.lower()
 
         # Specific conflict checks
-        if "db_connection_exhaustion" in diagnosis.probable_root_cause.lower() or "connection pool" in diagnosis.probable_root_cause.lower():
+        if "connection pool" in cause_lower or "db connection" in cause_lower:
             if "cpu_usage" not in anomaly_names and "memory_usage" not in anomaly_names:
                 supporting.append(
                     "CPU and memory remained within normal baseline, ruling out compute/memory exhaustion."
@@ -134,16 +135,17 @@ class ConfidenceEngine:
                 conflicting.append(
                     "Diagnosis points to DB connection pool exhaustion, but DB connection pool metric did not breach anomaly threshold."
                 )
-                discriminative_pts -= 12
+                consistency_pts -= 5
 
         if not findings.related_logs and len(anomalies) <= 1:
             conflicting.append("Single metric spike without log confirmation leaves root cause ambiguous.")
-            discriminative_pts -= 8
+            consistency_pts -= 5
 
-        if diagnosis.affected_service == "unknown" or "insufficient" in diagnosis.probable_root_cause.lower():
-            discriminative_pts -= 10
+        if diagnosis.affected_service == "unknown" or "insufficient" in cause_lower:
+            consistency_pts -= 5
 
-        breakdown["signal_consistency"] = discriminative_pts
+        consistency_pts = max(0, min(10, consistency_pts))
+        breakdown["signal_consistency"] = consistency_pts
 
         # Check standard observability gaps so missing_evidence is honest and concrete
         if not findings.deployment_history:
@@ -158,13 +160,12 @@ class ConfidenceEngine:
         supporting = list(dict.fromkeys(supporting))
         conflicting = list(dict.fromkeys(conflicting))
 
-        raw_score = sum(breakdown.values())
-        # Penalize if critical evidence is missing
-        if not error_warn_logs:
-            raw_score -= 10
-        if len(conflicting) > 0:
-            raw_score -= 8 * len(conflicting)
+        # Apply conflict penalty ONCE (no double-penalizing)
+        conflict_penalty = -8 * len(conflicting) if conflicting else 0
+        if conflict_penalty:
+            breakdown["conflict_penalty"] = conflict_penalty
 
+        raw_score = sum(breakdown.values())
         score = max(10, min(96, int(round(raw_score))))
         if len(anomalies) == 0:
             score = 15
@@ -188,8 +189,8 @@ class ConfidenceEngine:
             f"Confidence score {score}/100 ({label}) derived from: "
             f"metric corroboration ({metric_pts}/30), log confirmation ({log_pts}/25), "
             f"event correlation ({event_pts}/20), topology alignment ({topo_pts}/15), "
-            f"and signal consistency ({discriminative_pts}/10)"
-            + (f", adjusted for {len(conflicting)} conflicting signal(s)." if conflicting else ".")
+            f"and signal consistency ({consistency_pts}/10)"
+            + (f", adjusted by {conflict_penalty} for {len(conflicting)} conflicting signal(s)." if conflicting else ".")
         )
 
         return ConfidenceAssessment(

@@ -87,7 +87,11 @@ class EvidenceConfidenceAgent:
         all_executions = list(prior_executions) + [agent_record]
 
         diagnosis_status = "diagnosed" if assessment.confidence_score >= 45 and anomalies else "inconclusive"
-        investigation_status = "partial" if assessment.conflicting_signals and not findings.related_logs else "completed"
+        investigation_status = (
+            "partial"
+            if findings.unavailable_sources or (assessment.conflicting_signals and not findings.related_logs)
+            else "completed"
+        )
 
         report = IncidentReport(
             incident_id=incident_id,

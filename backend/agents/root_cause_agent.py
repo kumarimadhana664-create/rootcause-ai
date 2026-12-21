@@ -43,18 +43,21 @@ class RootCauseDiagnosisAgent:
             "unavailable_sources": findings.unavailable_sources,
         }
         llm_result, provider_used = llm_provider.generate_diagnosis_analysis(context_payload)
-        if llm_result and llm_result.get("probable_root_cause"):
+        if llm_result and isinstance(llm_result.get("probable_root_cause"), str) and llm_result["probable_root_cause"].strip():
+            raw_alts = llm_result.get("alternative_possible_causes")
+            alt_causes = (
+                [str(item) for item in raw_alts if str(item).strip()][:5]
+                if isinstance(raw_alts, list)
+                else deterministic.alternative_possible_causes
+            )
             diagnosis = RootCauseDiagnosis(
                 affected_service=deterministic.affected_service,
                 affected_component=str(llm_result.get("affected_component") or deterministic.affected_component),
-                probable_root_cause=str(llm_result["probable_root_cause"]),
+                probable_root_cause=llm_result["probable_root_cause"].strip(),
                 symptom_vs_cause=str(llm_result.get("symptom_vs_cause") or deterministic.symptom_vs_cause),
                 detailed_explanation=str(llm_result.get("detailed_explanation") or deterministic.detailed_explanation),
                 causal_chain=deterministic.causal_chain,
-                alternative_possible_causes=[
-                    str(item)
-                    for item in (llm_result.get("alternative_possible_causes") or deterministic.alternative_possible_causes)
-                ][:5],
+                alternative_possible_causes=alt_causes,
                 reasoning_mode="llm_assisted",
                 llm_provider_used=provider_used,
             )
@@ -140,6 +143,9 @@ class RootCauseDiagnosisAgent:
             mem_normal = "memory_usage" not in anom_map and mem_val < 70.0
             qualifier = "" if (has_logs and db_logs_present) else " (inferred from metrics; log confirmation incomplete)"
 
+            active_c = metrics.get("db_active_connections")
+            max_c = metrics.get("db_max_connections")
+            conn_detail = f" ({active_c}/{max_c} connections)" if (active_c is not None and max_c is not None) else ""
             return RootCauseDiagnosis(
                 affected_service="checkout-api / orders-db",
                 affected_component="Database Connection Pool (orders-db)",
@@ -155,8 +161,7 @@ class RootCauseDiagnosisAgent:
                     )
                 ),
                 detailed_explanation=(
-                    f"Telemetry shows database connection usage reached {db_conn_val}% "
-                    f"({metrics.get('db_active_connections')}/{metrics.get('db_max_connections')} connections) "
+                    f"Telemetry shows database connection usage reached {db_conn_val}%{conn_detail} "
                     f"alongside a database latency increase to {db_lat_val}ms. "
                     + (
                         "Correlated application logs record connection pool acquisition delays and "

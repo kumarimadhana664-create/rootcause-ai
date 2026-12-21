@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from backend.config import settings_manager
 from backend.database.models import get_connection, init_database
-from backend.schemas import AgentExecutionRecord, IncidentReport, MetricSample
+from backend.schemas import AgentExecutionRecord, DataSourceType, IncidentReport, MetricSample
 
 
 class IncidentRepository:
@@ -17,6 +18,8 @@ class IncidentRepository:
 
     def __init__(self, db_path: str | Path | None = None) -> None:
         self._explicit_path = str(db_path) if db_path else None
+        self._init_lock = Lock()
+        self._initialized_paths: set[str] = set()
 
     @property
     def db_path(self) -> str:
@@ -24,9 +27,18 @@ class IncidentRepository:
             return self._explicit_path
         return settings_manager.get().database_path
 
+    def _ensure_initialized(self) -> str:
+        path = self.db_path
+        if path not in self._initialized_paths:
+            with self._init_lock:
+                if path not in self._initialized_paths:
+                    init_database(path)
+                    self._initialized_paths.add(path)
+        return path
+
     def save_incident(self, report: IncidentReport) -> None:
-        init_database(self.db_path)
-        with get_connection(self.db_path) as conn:
+        path = self._ensure_initialized()
+        with get_connection(path) as conn:
             conn.execute(
                 """
                 INSERT OR REPLACE INTO incidents (
@@ -54,9 +66,9 @@ class IncidentRepository:
             )
 
     def list_incidents(self, limit: int = 100) -> list[IncidentReport]:
-        init_database(self.db_path)
+        path = self._ensure_initialized()
         try:
-            with get_connection(self.db_path) as conn:
+            with get_connection(path) as conn:
                 rows = conn.execute(
                     "SELECT report_json FROM incidents ORDER BY incident_timestamp DESC LIMIT ?",
                     (limit,),
@@ -66,8 +78,8 @@ class IncidentRepository:
             return []
 
     def get_incident(self, incident_id: str) -> IncidentReport | None:
-        init_database(self.db_path)
-        with get_connection(self.db_path) as conn:
+        path = self._ensure_initialized()
+        with get_connection(path) as conn:
             row = conn.execute(
                 "SELECT report_json FROM incidents WHERE incident_id = ?",
                 (incident_id,),
@@ -82,8 +94,8 @@ class IncidentRepository:
         executions: list[AgentExecutionRecord],
         incident_id: str | None = None,
     ) -> None:
-        init_database(self.db_path)
-        with get_connection(self.db_path) as conn:
+        path = self._ensure_initialized()
+        with get_connection(path) as conn:
             for item in executions:
                 conn.execute(
                     """
@@ -107,8 +119,8 @@ class IncidentRepository:
                 )
 
     def list_agent_runs(self, limit: int = 50) -> list[dict[str, Any]]:
-        init_database(self.db_path)
-        with get_connection(self.db_path) as conn:
+        path = self._ensure_initialized()
+        with get_connection(path) as conn:
             rows = conn.execute(
                 """
                 SELECT run_id, incident_id, agent_name, current_task, execution_status,
@@ -137,8 +149,8 @@ class IncidentRepository:
         return results
 
     def save_metric_snapshot(self, sample: MetricSample) -> None:
-        init_database(self.db_path)
-        with get_connection(self.db_path) as conn:
+        path = self._ensure_initialized()
+        with get_connection(path) as conn:
             conn.execute(
                 """
                 INSERT INTO metric_snapshots (timestamp, service, data_source, scenario, payload_json)
@@ -162,13 +174,27 @@ class IncidentRepository:
                 """
             )
 
-    def list_metric_snapshots(self, limit: int = 120) -> list[MetricSample]:
-        init_database(self.db_path)
-        with get_connection(self.db_path) as conn:
-            rows = conn.execute(
-                "SELECT payload_json FROM metric_snapshots ORDER BY id DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
+    def list_metric_snapshots(
+        self,
+        limit: int = 120,
+        data_source: DataSourceType | None = None,
+    ) -> list[MetricSample]:
+        path = self._ensure_initialized()
+        with get_connection(path) as conn:
+            if data_source is not None:
+                rows = conn.execute(
+                    """
+                    SELECT payload_json FROM metric_snapshots
+                    WHERE data_source = ?
+                    ORDER BY id DESC LIMIT ?
+                    """,
+                    (data_source.value, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT payload_json FROM metric_snapshots ORDER BY id DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
         samples = [MetricSample.model_validate_json(row["payload_json"]) for row in rows]
         samples.reverse()
         return samples

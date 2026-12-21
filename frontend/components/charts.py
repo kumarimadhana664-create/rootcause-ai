@@ -107,10 +107,14 @@ def make_confidence_breakdown_chart(
         "event_correlation": "Event Correlation (max 20)",
         "topology_alignment": "Topology Alignment (max 15)",
         "signal_consistency": "Signal Consistency (max 10)",
+        "conflict_penalty": "Conflict Penalty",
     }
     y_vals = [labels.get(k, k) for k in breakdown.keys()]
     x_vals = list(breakdown.values())
     colors = [t["accent"] if v >= 0 else t["danger"] for v in x_vals]
+
+    min_x = min(0, min(x_vals, default=0)) - 5
+    max_x = max(35, max(x_vals, default=35) + 5)
 
     fig = go.Figure(
         go.Bar(
@@ -124,12 +128,12 @@ def make_confidence_breakdown_chart(
     )
     fig.update_layout(
         title=dict(text="Confidence Score Evidence Breakdown", font=dict(size=13, color=t["text"]), x=0.0),
-        height=230,
+        height=240,
         margin=dict(l=180, r=30, t=34, b=24),
         paper_bgcolor=t["surface"],
         plot_bgcolor=t["surface"],
         font=dict(family="Inter, sans-serif", size=11, color=t["text_muted"]),
-        xaxis=dict(range=[-15, 35], showgrid=True, gridcolor=t["grid"], title="Points"),
+        xaxis=dict(range=[min_x, max_x], showgrid=True, gridcolor=t["grid"], title="Points"),
         yaxis=dict(autorange="reversed"),
     )
     return fig

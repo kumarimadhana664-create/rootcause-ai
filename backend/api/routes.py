@@ -12,6 +12,7 @@ from backend.monitoring.prometheus_client import prometheus_client
 from backend.monitoring.simulator import SCENARIO_DESCRIPTIONS, SERVICE_DEPENDENCIES, simulator
 from backend.reports.report_generator import generate_incident_pdf, generate_incidents_csv
 from backend.schemas import (
+    DataSourceType,
     IncidentReport,
     ReadOnlyVerification,
     ScenarioType,
@@ -47,10 +48,18 @@ def get_health() -> dict:
 
 @router.get("/overview")
 def get_overview() -> dict:
+    cfg = settings_manager.get()
     incidents = repository.list_incidents(limit=100)
-    history = simulator.get_history(limit=60)
-    latest = history[-1] if history else simulator.tick()
-    service_health = simulator.get_service_health(latest)
+    if cfg.monitoring_mode == "prometheus":
+        history = repository.list_metric_snapshots(limit=60, data_source=DataSourceType.REAL)
+        latest = history[-1] if history else None
+        service_health = []
+        monitored_services = [latest.service] if latest else ["prometheus-monitored"]
+    else:
+        history = simulator.get_history(limit=60)
+        latest = history[-1] if history else simulator.tick()
+        service_health = simulator.get_service_health(latest)
+        monitored_services = list(SERVICE_DEPENDENCIES.keys())
 
     critical_count = sum(1 for inc in incidents if inc.severity.value == "CRITICAL")
     high_count = sum(1 for inc in incidents if inc.severity.value == "HIGH")
@@ -68,18 +77,18 @@ def get_overview() -> dict:
         "active_incidents": len(incidents),
         "critical_incidents": critical_count,
         "total_anomalies_detected": total_anomalies,
-        "monitored_services": list(SERVICE_DEPENDENCIES.keys()),
+        "monitored_services": monitored_services,
         "service_health": [s.model_dump() for s in service_health],
         "latest_incident": incidents[0].model_dump() if incidents else None,
         "recent_incidents": [inc.model_dump() for inc in incidents[:8]],
-        "latest_metrics": latest.model_dump(),
+        "latest_metrics": latest.model_dump() if latest else None,
         "metric_history": [m.model_dump() for m in history],
         "read_only": True,
     }
 
 
 @router.get("/metrics/live")
-def get_live_metrics(advance: bool = Query(default=True)) -> dict:
+def get_live_metrics(advance: bool = Query(default=False)) -> dict:
     cfg = settings_manager.get()
     prom_status = "disabled (SIMULATED mode)"
 
@@ -87,7 +96,7 @@ def get_live_metrics(advance: bool = Query(default=True)) -> dict:
         sample, prom_msg = prometheus_client.collect_metrics()
         if sample is not None:
             repository.save_metric_snapshot(sample)
-            history = simulator.get_history(limit=80) + [sample]
+            history = repository.list_metric_snapshots(limit=80, data_source=DataSourceType.REAL)
             return {
                 "data_source": sample.data_source.value,
                 "prometheus_status": prom_msg,
