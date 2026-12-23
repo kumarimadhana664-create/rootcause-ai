@@ -217,6 +217,54 @@ class PerformanceMonitor:
             "count": len(values),
         }
 
+    @staticmethod
+    def _load_persisted_samples() -> dict[str, Any] | None:
+        db_path = settings_manager.get().database_path
+        try:
+            conn = sqlite3.connect(str(db_path), timeout=2.0)
+            conn.row_factory = sqlite3.Row
+            try:
+                rows = conn.execute(
+                    """
+                    SELECT metric_kind, name, duration_ms, status_code, timed_out
+                    FROM performance_samples
+                    ORDER BY id DESC
+                    LIMIT 1000
+                    """
+                ).fetchall()
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            return None
+        if not rows:
+            return None
+        api_vals: list[float] = []
+        wf_vals: list[float] = []
+        agent_vals: dict[str, list[float]] = defaultdict(list)
+        err_cnt = 0
+        timeout_cnt = 0
+        for r in rows:
+            kind = r["metric_kind"]
+            dur = float(r["duration_ms"])
+            if r["timed_out"]:
+                timeout_cnt += 1
+            if kind == "api":
+                api_vals.append(dur)
+                if int(r["status_code"]) >= 500:
+                    err_cnt += 1
+            elif kind == "workflow":
+                wf_vals.append(dur)
+            elif kind == "agent" and r["name"]:
+                agent_vals[r["name"]].append(dur)
+        return {
+            "api_vals": api_vals,
+            "wf_vals": wf_vals,
+            "agent_vals": dict(agent_vals),
+            "api_total": len(api_vals),
+            "api_errors": err_cnt,
+            "timeouts": timeout_cnt,
+        }
+
     def snapshot(self) -> dict[str, Any]:
         now = time.time()
         with self._lock:
@@ -230,6 +278,18 @@ class PerformanceMonitor:
             errors = self._error_requests
             timeouts = self._timeout_count
             uptime_s = max(0.0, now - self._started_at)
+
+        persisted = self._load_persisted_samples()
+        if persisted is not None:
+            if persisted["api_vals"]:
+                req_vals = persisted["api_vals"]
+                total = max(total, persisted["api_total"])
+                errors = max(errors, persisted["api_errors"])
+            if persisted["wf_vals"]:
+                wf_vals = persisted["wf_vals"]
+            if persisted["agent_vals"]:
+                agent_map = persisted["agent_vals"]
+            timeouts = max(timeouts, persisted["timeouts"])
 
         req_stats = self._percentiles(req_vals)
         db_conn_stats = self._percentiles(db_conn_vals)

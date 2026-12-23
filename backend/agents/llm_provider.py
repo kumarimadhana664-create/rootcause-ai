@@ -13,10 +13,17 @@ from typing import Any
 import httpx
 
 from backend.config import settings_manager
+from backend.schemas import LLMDiagnosisOutput
 from backend.security.middleware import sanitize_payload_for_llm, validate_external_url
 
 
 logger = logging.getLogger(__name__)
+
+_REMEDIATION_PATTERN = re.compile(
+    r"\b(rm\s+-rf|systemctl\s+(restart|stop)|kubectl\s+(delete|apply)|"
+    r"drop\s+table|alter\s+system|shutdown\s+-h|kill\s+-9|sudo\s+)\b",
+    re.IGNORECASE,
+)
 
 SYSTEM_GUARDRAIL = (
     "You are an analytical Root Cause Diagnosis component inside ROOTCAUSE AI. "
@@ -47,9 +54,24 @@ class LLMProvider:
         if not match:
             return None
         try:
-            parsed = json.loads(match.group(0))
-            return parsed if isinstance(parsed, dict) else None
-        except json.JSONDecodeError:
+            raw = json.loads(match.group(0))
+            if not isinstance(raw, dict):
+                return None
+            # Reject or strip any embedded infrastructure-mutation commands
+            validated = LLMDiagnosisOutput.model_validate(raw)
+            blob = " ".join(
+                [
+                    validated.probable_root_cause,
+                    validated.symptom_vs_cause,
+                    validated.detailed_explanation,
+                    *validated.recommendations,
+                ]
+            )
+            if _REMEDIATION_PATTERN.search(blob):
+                logger.warning("LLM output rejected because it contained a prohibited remediation command.")
+                return None
+            return validated.model_dump()
+        except Exception:
             return None
 
     def _cache_key(self, provider: str, model: str, payload_json: str) -> str:

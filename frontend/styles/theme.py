@@ -296,5 +296,19 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
             border-bottom: 1px solid {t["border"]};
         }}
     }}
+
+    @media (max-width: 600px) {{
+        .rc-kpi-strip {{
+            grid-template-columns: 1fr;
+        }}
+        .rc-kpi-cell {{
+            border-right: none;
+            border-bottom: 1px solid {t["border"]};
+        }}
+        .rc-topbar {{
+            flex-direction: column;
+            align-items: flex-start;
+        }}
+    }}
     </style>
     """

@@ -1,139 +1,161 @@
 # ROOTCAUSE AI
 
-**Autonomous Multi-Agent Incident Detection and Root Cause Diagnosis System**
+**Autonomous Multi-Agent Incident Detection, Investigation & Root-Cause Diagnosis Platform (READ-ONLY)**
 
-Developed for the Unstop Level 01 Challenge: *"Detection and Root Cause Diagnosis"*.
+ROOTCAUSE AI observes live or simulated system telemetry, detects statistical and multivariate anomalies, coordinates a five-agent LangGraph investigation pipeline, identifies probable root causes with transparent evidence-weighted scoring, and generates audit-ready PDF and CSV diagnostic reports — all under a **strictly READ-ONLY monitoring boundary** with Argon2id authentication and Role-Based Access Control (RBAC).
 
-ROOTCAUSE AI continuously observes live or simulated system telemetry, detects statistical and multivariate anomalies, coordinates a five-agent LangGraph investigation pipeline, identifies probable root causes with explainable confidence scores, and generates audit-ready PDF and CSV diagnostic reports — all under a **strictly READ-ONLY security boundary**.
+> **Demonstration & External Integration Notice:**
+> - Built-in telemetry scenarios are explicitly labeled **`SIMULATED`** in the UI, API responses, and reports.
+> - Live infrastructure metrics require a reachable **Prometheus** server (`MONITORING_MODE=prometheus`).
+> - Optional LLM synthesis (`openai`, `gemini`, `anthropic`) requires your own API key (`LLM_API_KEY`); local **Ollama** or the built-in **deterministic** engine require no paid API keys.
 
 ---
 
 ## 1. Problem Statement
-
 Modern distributed services emit high-volume metrics, logs, and infrastructure events. During latency spikes or outages, operators spend critical time manually correlating dashboards to separate downstream symptoms (e.g., high API latency) from underlying causes (e.g., database connection pool exhaustion).
 
-## 2. Proposed Solution
+## 2. Solution & Five-Agent Workflow
 
-ROOTCAUSE AI automates detection and diagnosis using five specialized agents orchestrated via LangGraph:
+```
+[Simulated Telemetry (SIMULATED) / Prometheus GET API (REAL)]
+                              |
+                              v
+                (1) Monitoring Agent
+         [Collects metrics & behavior shifts]
+                              |
+                              v
+              (2) Anomaly Detection Agent
+         [Z-Score + IsolationForest; None-safe]
+                              |
+                 +------------+------------+
+                 | No Anomaly              | Anomaly Detected
+                 v                         v
+               [END]           (3) Investigation Agent
+                        [Logs, Events, Health, Dependencies]
+                                           |
+                                           v
+                          (4) Root Cause Diagnosis Agent
+                       [Causal Synthesis + Sanitized LLM /
+                           Deterministic Fallback]
+                                           |
+                                           v
+                         (5) Evidence & Confidence Agent
+                     [0-100 Heuristic Score + Epistemic Tags]
+                                           |
+                                           v
+                  [SQLite WAL Repository + Audit & Perf Telemetry]
+                                           |
+                                           v
+             [FastAPI REST API (RBAC) + Streamlit Console + PDF/CSV]
+```
 
-1. **Monitoring Agent** — Collects CPU, memory, disk, network traffic/latency, API response time, HTTP 5xx error rate, DB latency, and DB connection pool metrics from either the built-in live simulator (`SIMULATED`) or a read-only Prometheus HTTP API (`REAL`).
-2. **Anomaly Detection Agent** — Compares incoming telemetry against historical baselines using statistical Z-score thresholds and Scikit-learn `IsolationForest`, assigning `INFO`, `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL` severity.
-3. **Investigation Agent** — Retrieves read-only logs, correlated system/deployment events, service health states, and dependency topology around the anomaly window without fabricating missing sources.
-4. **Root Cause Diagnosis Agent** — Separates symptoms from root causes, identifies the affected component, and explains *why* the incident happened (supporting deterministic evidence reasoning plus optional Ollama/OpenAI/Gemini/Anthropic synthesis).
-5. **Evidence and Confidence Agent** — Validates the diagnosis against gathered evidence, flags conflicting signals and missing observability data, computes an explainable `0–100` confidence score, and compiles a structured incident report separating **Confirmed Observations**, **Probable Explanations**, and **Unverified Hypotheses**.
+1. **Monitoring Agent** — Collects CPU, memory, disk, network traffic/latency, API p95 response time, HTTP 5xx error rate, DB latency, and DB connection pool metrics from either the built-in simulator (`SIMULATED`) or GET-only Prometheus (`REAL`, with `None` for unavailable metrics).
+2. **Anomaly Detection Agent** — Evaluates incoming snapshots against historical baselines using Z-score thresholds and cached Scikit-learn `IsolationForest` (`INFO`–`CRITICAL`).
+3. **Investigation Agent** — Gathers read-only logs, correlated system/deployment events, service health states, and dependency topology around the anomaly window without fabricating missing sources.
+4. **Root Cause Diagnosis Agent** — Separates symptoms from root causes, optionally queries Ollama/OpenAI/Gemini/Anthropic with prompt-injection sanitization, strict Pydantic schema validation (`LLMDiagnosisOutput`), remediation-command rejection, retries, and deterministic fallback.
+5. **Evidence & Confidence Agent** — Validates diagnosis against gathered evidence, flags conflicting signals and missing observability data, computes a transparent `0–100` heuristic evidence score (not a calibrated probability), and compiles the `IncidentReport`.
 
 ---
 
 ## 3. Technology Stack
-
-- **Backend:** Python 3.11+, FastAPI, Pydantic v2, Uvicorn
-- **Multi-Agent Orchestration:** LangGraph (`StateGraph`), configurable LLM provider (Ollama, OpenAI, Gemini, Anthropic) with deterministic fallback
-- **Anomaly Detection:** Pandas, NumPy, Scikit-learn (`IsolationForest`)
-- **Monitoring:** Built-in telemetry simulator + GET-only Prometheus HTTP API client
-- **Database:** SQLite (local application history only)
-- **Frontend:** Streamlit, Plotly, Enterprise CSS
-- **Reporting & Testing:** ReportLab (PDF), CSV export, Pytest
+- **Backend**: Python 3.11+, FastAPI, Pydantic v2, Uvicorn
+- **Multi-Agent Orchestration**: LangGraph (`StateGraph`), bounded thread-pool timeouts, configurable LLM providers
+- **Anomaly Detection**: Pandas, NumPy, Scikit-learn (`IsolationForest`)
+- **Monitoring**: Built-in `SIMULATED` telemetry generator + GET-only Prometheus HTTP client
+- **Security & Auth**: Argon2id (`argon2-cffi`), SHA-256 hashed opaque tokens, refresh token rotation + reuse detection, CSRF double-submit middleware, SSRF + DNS-rebinding validation, Redis/local sliding-window rate limiting
+- **Database**: SQLite (`WAL` mode, `schema_migrations` v3)
+- **Frontend**: Streamlit, Plotly (dark & light themes, responsive layout)
+- **Reporting & Testing**: ReportLab (PDF), RFC-4180 CSV export, Pytest, GitHub Actions CI
 
 ---
 
-## 4. Installation (Windows)
+## 4. Key Features
+- **14 Role-Aware Console Pages** (+ Login/Register): Main Dashboard, System Health, Live Metrics, Anomaly Detection, AI Root-Cause Analysis, Incident Investigation (with lifecycle status tracking), Evidence Explorer, AI Agent Activity, Reports & Exports, Performance Monitoring, User Profile & Account Settings, System Settings, Admin Dashboard, and Security & Audit Logs.
+- **RBAC Enforcement**: `Admin`, `Engineer`, and `Viewer` permissions enforced on every FastAPI route. Atomic `BEGIN IMMEDIATE` first-user Admin bootstrap prevents concurrent registration races.
+- **Runtime Performance Telemetry**: Tracks API Avg/P50/P95/P99 latency, DB connect vs. query latency, AI workflow & per-agent latency, RPS, error rate, and timeout counts persisted to SQLite (`performance_samples`).
+- **Audit-Ready Exports**: Downloadable PDF diagnostic reports and CSV incident exports with formula-injection protection.
+
+---
+
+## 5. Installation & Local Setup (Windows / Linux / macOS)
 
 ```powershell
-cd D:\Projects\rootcause-ai
-
-# Create and activate virtual environment
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+# Clone repository
+git clone https://github.com/kumarimadhana664-create/rootcause-ai.git
+cd rootcause-ai
 
 # Install dependencies
 pip install -r requirements.txt
-```
 
-## 5. Environment Configuration
-
-Copy `.env.example` to `.env` if you wish to customize defaults (no paid API keys are required):
-
-```powershell
+# Copy environment template (optional)
 Copy-Item .env.example .env
 ```
 
-Key settings:
-- `MONITORING_MODE=simulated` (`simulated` or `prometheus`)
-- `LLM_PROVIDER=deterministic` (`deterministic`, `ollama`, `openai`, `gemini`, `anthropic`)
-- `READ_ONLY_MODE=true` (enforced; cannot be disabled)
-
----
-
-## 6. Running the Project (Windows)
-
-### Terminal 1 — Start FastAPI Backend
+### Run Locally
+**Terminal 1 — FastAPI Backend**
 ```powershell
-cd D:\Projects\rootcause-ai
-.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-### Terminal 2 — Start Streamlit Dashboard
+**Terminal 2 — Streamlit Frontend**
 ```powershell
-cd D:\Projects\rootcause-ai
-.\.venv\Scripts\python.exe -m streamlit run frontend/app.py
+python -m streamlit run frontend/app.py
 ```
 
-Open `http://localhost:8501` in your browser.
+Open `http://localhost:8501`. On first launch, register the initial account (assigned **Admin**); subsequent self-registrations receive **Viewer** (or disable public registration via `ALLOW_PUBLIC_REGISTRATION=false`).
 
-*(Note: If you launch Streamlit standalone, the dashboard cleanly indicates `In-Process Engine` and still executes the real LangGraph workflow.)*
-
----
-
-## 7. Demonstration Scenarios
-
-Available in **Overview** and **Live Monitoring**:
-
-1. `normal` — Nominal baseline across all services (no incident created)
-2. `cpu_spike` — Compute worker CPU saturation
-3. `memory_increase` — Gradual heap/memory leak growth
-4. `db_connection_exhaustion` — **Flagship Demo:** Normal CPU & memory, rising DB connections (`~97%`), rising DB latency, elevated API p95 response time, and DB pool timeout logs -> diagnosed as **Database connection pool exhaustion**
-5. `api_latency_increase` — Downstream payment gateway slowness
-6. `http_500_spike` — Application regression after deployment rollout
-7. `disk_anomaly` — Storage volume utilization surge on `orders-db`
-8. `network_latency_increase` — Cross-AZ RTT congestion
-9. `correlated_multi_anomaly` — Traffic surge triggering cascading multi-tier saturation
+### Flagship Demo Flow
+1. Sign in and open **Main Dashboard**.
+2. Select **`db_connection_exhaustion`** (`SIMULATED`) and click **Run 5-Agent Investigation**.
+3. Observe normal CPU/memory alongside `~97%` DB connection pool saturation, DB latency, API p95 latency, and HikariPool timeout logs.
+4. Open **AI Root-Cause Analysis** to inspect the causal chain, epistemic evidence breakdown, recommendations, and download the PDF report.
 
 ---
 
-## 8. API Documentation
+## 6. API Documentation
+Interactive OpenAPI docs are enabled in non-production environments at `http://127.0.0.1:8000/docs` (disabled when `ENVIRONMENT=production`).
 
-Once FastAPI is running, interactive OpenAPI docs are available at `http://127.0.0.1:8000/docs`.
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| `GET` | `/api/v1/health` | Service health & read-only verification status |
-| `GET` | `/api/v1/overview` | System health summary, active incidents, recent metrics |
-| `GET` | `/api/v1/metrics/live` | Collect latest live/simulated telemetry & logs |
-| `GET` | `/api/v1/scenarios` | List simulator scenarios |
-| `POST` | `/api/v1/simulator/scenario` | Switch internal simulator scenario |
-| `POST` | `/api/v1/workflows/run` | Execute the 5-agent LangGraph investigation pipeline |
-| `GET` | `/api/v1/incidents` | List persisted incidents |
-| `GET` | `/api/v1/incidents/{incident_id}` | Full structured incident report |
-| `GET` | `/api/v1/incidents/{incident_id}/report.pdf` | Download PDF diagnostic report |
-| `GET` | `/api/v1/incidents/export.csv` | Export incident history as CSV |
-| `GET` | `/api/v1/agents/runs` | View persisted 5-agent execution history |
-| `GET` / `PUT` | `/api/v1/settings` | Read/update masked configuration |
-| `GET` | `/api/v1/prometheus/test` | Verify GET-only Prometheus connectivity |
-
----
-
-## 9. Read-Only Security Design
-
-- All external Prometheus queries pass through `ReadOnlyPrometheusClient.validate_read_only_request`, rejecting any method other than `GET` with `ReadOnlyViolationError`.
-- No infrastructure mutation tools, SSH clients, restart hooks, or automated remediation commands exist.
-- API keys are masked as `********` before leaving the backend.
-- Local SQLite storage (`data/rootcause_incidents.db`) is strictly isolated from monitored systems.
+| Method | Endpoint | Auth / Role | Purpose |
+|---|---|---|---|
+| `GET` | `/api/v1/health` | Public | Liveness & read-only status |
+| `GET` | `/api/v1/ready` | Public | Readiness probe (`200` / `503` on DB failure) |
+| `POST` | `/api/v1/auth/register` | Public (toggleable) | Register user (atomic first-user Admin) |
+| `POST` | `/api/v1/auth/login` | Public | Authenticate & issue rotated tokens + cookies |
+| `POST` | `/api/v1/auth/refresh` | Refresh token | Rotate refresh token with reuse detection |
+| `POST` | `/api/v1/auth/logout` | Authenticated | Revoke session & clear cookies |
+| `GET` | `/api/v1/overview` | `dashboard:read` | System health, KPIs, and recent incidents |
+| `GET` | `/api/v1/metrics/live` | `metrics:read` | Live Prometheus or simulated telemetry |
+| `POST` | `/api/v1/workflows/run` | `workflows:run` | Run the 5-agent LangGraph investigation |
+| `GET` | `/api/v1/incidents` | `incidents:read` | List persisted incident reports |
+| `PATCH` | `/api/v1/incidents/{id}/lifecycle` | `incidents:write` | Update `active` / `investigating` / `resolved` |
+| `GET` | `/api/v1/incidents/{id}/report.pdf` | `reports:export` | Download PDF diagnostic report |
+| `GET` | `/api/v1/incidents/export.csv` | `reports:export` | Export incident history as CSV |
+| `GET` | `/api/v1/performance` | `metrics:read` | Runtime API, DB, and AI latency percentiles |
+| `GET` / `PUT` | `/api/v1/settings` | `settings:read` / `write` | Read/update masked configuration |
+| `GET` / `PUT` | `/api/v1/admin/users` | `users:manage` (Admin) | Manage user roles and active status |
+| `GET` | `/api/v1/audit/logs` | `audit:read` (Admin) | View redacted security audit logs |
 
 ---
 
-## 10. Running Tests
+## 7. Testing
 
 ```powershell
-cd D:\Projects\rootcause-ai
-.\.venv\Scripts\python.exe -m pytest -v
+python -m pytest -v
+python -m compileall -q backend frontend
 ```
+
+Tests cover anomaly detection, missing-data `None` handling, LLM schema/guardrail fallback, GET-only Prometheus enforcement, Argon2id hashing, atomic concurrent first-user registration, RBAC, refresh-token reuse revocation, brute-force lockout, CSRF, SSRF + DNS-rebinding protection, rate limiting, SQLite readiness failure (`503`), concurrent workflows, and PDF/CSV exports.
+
+---
+
+## 8. Deployment & Security
+- **Docker**: See [Dockerfile](Dockerfile) and [docker-compose.yml](docker-compose.yml).
+- **Production & Recovery Guide**: See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for TLS termination, `COOKIE_SECURE=true`, `ALLOW_PRIVATE_INTEGRATIONS=false`, Redis rate limiting, and SQLite hot backup/restore commands.
+- **Security Architecture**: See [docs/SECURITY.md](docs/SECURITY.md).
+
+---
+
+## 9. Limitations & Future Improvements
+- **Email Infrastructure**: Email verification and SMTP password reset are not included because no mail server is configured.
+- **Single-Node SQLite**: SQLite (`WAL` mode) works well for single-node deployments; high-scale multi-node deployments should migrate to PostgreSQL.
+- **Read-Only Scope**: RootCause AI intentionally performs **zero automated remediation**; all findings are diagnostic and require human operator review.

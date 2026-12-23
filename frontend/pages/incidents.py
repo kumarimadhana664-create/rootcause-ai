@@ -62,6 +62,7 @@ def render_incidents(theme_mode: Literal["light", "dark"] = "light") -> None:
             "Incident ID": inc["incident_id"],
             "Timestamp": inc["incident_timestamp"][:19],
             "Severity": inc["severity"],
+            "Lifecycle": str(inc.get("lifecycle_status", "active")).upper(),
             "Affected Service": inc["affected_service"],
             "Anomaly Description": inc["detected_abnormal_signal"],
             "Investigation Status": inc["investigation_status"].upper(),
@@ -72,6 +73,9 @@ def render_incidents(theme_mode: Literal["light", "dark"] = "light") -> None:
         for inc in filtered
     ]
     st.dataframe(pd.DataFrame(table_rows), use_container_width=True, hide_index=True)
+
+    user = st.session_state.get("auth_user") or {}
+    can_write = str(user.get("role", "viewer")).lower() in {"admin", "engineer"}
 
     st.markdown('<div class="rc-panel"><div class="rc-panel-title">Open Incident Investigation</div>', unsafe_allow_html=True)
     if filtered:
@@ -100,4 +104,28 @@ def render_incidents(theme_mode: Literal["light", "dark"] = "light") -> None:
                     f"**Probable Root Cause:** {inc_obj['probable_root_cause']} — "
                     f"**Observed:** {inc_obj['observed_metric']} (Baseline: {inc_obj['expected_baseline']})"
                 )
+
+        if can_write and inc_obj:
+            with st.expander("Update Incident Lifecycle Status"):
+                lc_opts = ["active", "investigating", "resolved"]
+                curr_lc = inc_obj.get("lifecycle_status", "active")
+                lc_idx = lc_opts.index(curr_lc) if curr_lc in lc_opts else 0
+                new_lc = st.selectbox("Lifecycle Status", lc_opts, index=lc_idx, key="inc_lc_sel")
+                notes = st.text_area(
+                    "Resolution / Investigation Notes",
+                    value=inc_obj.get("resolution_notes", ""),
+                    key="inc_lc_notes",
+                )
+                if st.button("Save Lifecycle Update", key="inc_lc_save"):
+                    updated = api_client.update_incident_lifecycle(
+                        chosen_id,
+                        new_lc,
+                        resolution_notes=notes,
+                        owner_id=user.get("user_id"),
+                    )
+                    if updated:
+                        st.success(f"Incident {chosen_id} updated to {new_lc.upper()}.")
+                        st.rerun()
+                    else:
+                        st.error("Failed to update incident lifecycle.")
     st.markdown("</div>", unsafe_allow_html=True)

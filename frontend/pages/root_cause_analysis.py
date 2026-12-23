@@ -158,6 +158,10 @@ def render_root_cause_analysis(theme_mode: Literal["light", "dark"] = "light") -
     with col_right:
         st.markdown('<div class="rc-panel"><div class="rc-panel-title">Confidence Validation</div>', unsafe_allow_html=True)
         st.write(inc["confidence_explanation"])
+        st.caption(
+            "Transparency note: Confidence scores (0–100) are heuristic evidence-weighted totals "
+            "(metrics, logs, events, topology, consistency), not calibrated statistical probabilities."
+        )
         # Extract breakdown from Evidence agent output if present
         breakdown = {}
         for ex in inc.get("agent_executions", []):

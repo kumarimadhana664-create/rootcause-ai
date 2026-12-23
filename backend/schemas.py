@@ -155,6 +155,17 @@ class RootCauseDiagnosis(BaseModel):
     llm_provider_used: str = "deterministic"
 
 
+class LLMDiagnosisOutput(BaseModel):
+    """Strict schema for validating untrusted LLM JSON responses."""
+
+    probable_root_cause: str = Field(min_length=5, max_length=400)
+    affected_component: str = Field(default="", max_length=160)
+    symptom_vs_cause: str = Field(default="", max_length=1000)
+    detailed_explanation: str = Field(default="", max_length=2500)
+    alternative_possible_causes: list[str] = Field(default_factory=list, max_length=6)
+    recommendations: list[str] = Field(default_factory=list, max_length=6)
+
+
 class ConfidenceAssessment(BaseModel):
     confidence_score: int = Field(ge=0, le=100)
     confidence_label: Literal["LOW", "MODERATE", "HIGH"]

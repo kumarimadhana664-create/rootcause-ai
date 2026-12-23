@@ -186,7 +186,7 @@ class ConfidenceEngine:
             unverified.append(f"Alternative hypothesis (unverified): {alt}")
 
         explanation = (
-            f"Confidence score {score}/100 ({label}) derived from: "
+            f"Heuristic evidence-weighted score {score}/100 ({label}, not a calibrated probability) derived from: "
             f"metric corroboration ({metric_pts}/30), log confirmation ({log_pts}/25), "
             f"event correlation ({event_pts}/20), topology alignment ({topo_pts}/15), "
             f"and signal consistency ({consistency_pts}/10)"

@@ -417,3 +417,12 @@ def test_performance_telemetry_includes_db_connect_and_query_latency() -> None:
         assert body["database_latency"]["count"] >= 1
         assert body["ai_workflow_latency"]["count"] >= 1
 
+        # Verify a fresh PerformanceMonitor instance (simulating another worker) reads persisted SQLite telemetry
+        from backend.security.middleware import PerformanceMonitor
+
+        fresh_monitor = PerformanceMonitor()
+        fresh_snap = fresh_monitor.snapshot()
+        assert fresh_snap["total_requests"] >= 1
+        assert fresh_snap["ai_workflow_latency"]["count"] >= 1
+
+

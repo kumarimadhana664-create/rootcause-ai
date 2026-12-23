@@ -147,3 +147,49 @@ def test_log_correlation_with_explicit_logs() -> None:
     )
     assert len(findings.related_logs) == 1
     assert "HikariPool-1" in findings.related_logs[0].message
+
+
+def test_llm_invalid_incomplete_and_remediation_outputs_fall_back_safely(monkeypatch) -> None:
+    from backend.agents.llm_provider import LLMProvider
+    from backend.config import settings_manager
+    import httpx
+
+    provider = LLMProvider()
+    assert provider._extract_json("not json at all") is None
+    assert provider._extract_json('{"probable_root_cause": "abc"}') is None  # too short (<5)
+    assert (
+        provider._extract_json(
+            '{"probable_root_cause": "DB pool exhaustion", "recommendations": ["Run systemctl restart postgres"]}'
+        )
+        is None
+    )
+
+    # Simulate an external LLM returning invalid JSON -> RootCauseDiagnosisAgent must fall back to deterministic
+    settings_manager.update({"llm_provider": "openai", "llm_api_key": "sk-test-fake"})
+
+    def _bad_post(*args, **kwargs):
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "Here is some invalid non-JSON text"}}]},
+            request=httpx.Request("POST", "https://api.openai.com/v1/chat/completions"),
+        )
+
+    monkeypatch.setattr(LLMProvider, "_post_with_retry", staticmethod(_bad_post))
+    sim = TelemetrySimulator(seed=16)
+    for _ in range(4):
+        sample = sim.tick(ScenarioType.DB_CONNECTION_EXHAUSTION)
+    history = sim.get_history(60)
+    anomalies = anomaly_detector.detect(sample, history, sensitivity="medium")
+    snapshot, _ = monitoring_agent.run(sample_override=sample, history_override=history)
+    findings, _ = investigation_agent.run(
+        incident_id="INC-LLMFALLBACK",
+        snapshot=snapshot,
+        anomalies=anomalies,
+        logs_override=sim.get_logs(20),
+        events_override=sim.get_events(20),
+    )
+    diagnosis, _ = root_cause_agent.run(snapshot=snapshot, anomalies=anomalies, findings=findings)
+    assert diagnosis.reasoning_mode == "deterministic"
+    assert diagnosis.llm_provider_used == "deterministic"
+    assert "connection pool exhaustion" in diagnosis.probable_root_cause.lower()
+
