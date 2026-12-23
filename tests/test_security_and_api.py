@@ -392,9 +392,12 @@ def test_rate_limiting_returns_429_with_retry_after() -> None:
         assert blocked.headers.get("Retry-After") == "60"
 
 
-def test_readiness_returns_503_on_database_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_readiness_returns_503_on_database_failure(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     with TestClient(app) as client:
-        monkeypatch.setattr(settings_manager._settings, "database_path", "Z:/nonexistent_drive_path/bad.db")
+        # Passing a directory path as database_path fails sqlite3.connect() on both Linux and Windows
+        monkeypatch.setattr(settings_manager._settings, "database_path", str(tmp_path))
         ready = client.get("/api/v1/ready")
         assert ready.status_code == 503
         assert ready.json()["ready"] is False
