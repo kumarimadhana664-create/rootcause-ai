@@ -98,6 +98,7 @@ def get_auth_status() -> dict:
     cfg = settings_manager.get()
     return {
         "has_users": auth_service.count_users(cfg.database_path) > 0,
+        "allow_public_registration": cfg.allow_public_registration,
         "hash_algorithm": HASH_ALGORITHM,
         "access_ttl_minutes": cfg.session_access_ttl_minutes,
         "refresh_ttl_days": cfg.session_refresh_ttl_days,
@@ -117,9 +118,35 @@ def register(body: RegisterRequest, request: Request) -> dict:
             full_name=body.full_name,
             ip_address=ip,
         )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"user": user.public_dict(), "message": "Account created successfully."}
+
+
+def _set_auth_cookies(response: Response, cfg, tokens: dict) -> str:
+    import secrets
+
+    secure_flag = cfg.cookie_secure or cfg.environment.lower() == "production"
+    csrf_token = secrets.token_urlsafe(24)
+    response.set_cookie(
+        key="rc_access_token",
+        value=tokens["access_token"],
+        httponly=True,
+        secure=secure_flag,
+        samesite="lax",
+        max_age=tokens["expires_in"],
+    )
+    response.set_cookie(
+        key="rc_csrf_token",
+        value=csrf_token,
+        httponly=False,
+        secure=secure_flag,
+        samesite="lax",
+        max_age=tokens["expires_in"],
+    )
+    return csrf_token
 
 
 @router.post("/auth/login")
@@ -133,15 +160,8 @@ def login(body: LoginRequest, request: Request, response: Response) -> dict:
         ip_address=ip,
         user_agent=ua,
     )
-    response.set_cookie(
-        key="rc_access_token",
-        value=tokens["access_token"],
-        httponly=True,
-        secure=cfg.cookie_secure,
-        samesite="lax",
-        max_age=tokens["expires_in"],
-    )
-    return {"user": user.public_dict(), "tokens": tokens}
+    csrf_token = _set_auth_cookies(response, cfg, tokens)
+    return {"user": user.public_dict(), "tokens": tokens, "csrf_token": csrf_token}
 
 
 @router.post("/auth/refresh")
@@ -154,15 +174,8 @@ def refresh_session(body: RefreshRequest, request: Request, response: Response) 
         ip_address=ip,
         user_agent=ua,
     )
-    response.set_cookie(
-        key="rc_access_token",
-        value=tokens["access_token"],
-        httponly=True,
-        secure=cfg.cookie_secure,
-        samesite="lax",
-        max_age=tokens["expires_in"],
-    )
-    return {"user": user.public_dict(), "tokens": tokens}
+    csrf_token = _set_auth_cookies(response, cfg, tokens)
+    return {"user": user.public_dict(), "tokens": tokens, "csrf_token": csrf_token}
 
 
 @router.post("/auth/logout")
@@ -183,6 +196,7 @@ def logout(
         ip_address=request.client.host if request.client else "",
     )
     response.delete_cookie("rc_access_token")
+    response.delete_cookie("rc_csrf_token")
     return {"message": "Logged out successfully."}
 
 
@@ -517,13 +531,11 @@ def update_settings(
         if "prometheus_url" in patch:
             patch["prometheus_url"] = validate_external_url(
                 patch["prometheus_url"],
-                allow_localhost=True,
                 label="Prometheus URL",
             )
         if "ollama_base_url" in patch:
             patch["ollama_base_url"] = validate_external_url(
                 patch["ollama_base_url"],
-                allow_localhost=True,
                 label="Ollama base URL",
             )
     except (ValueError, PermissionError) as exc:
@@ -550,7 +562,7 @@ def test_prometheus_connection(
 ) -> dict:
     try:
         if url:
-            validate_external_url(url, allow_localhost=True, label="Prometheus URL")
+            validate_external_url(url, label="Prometheus URL")
         ok, msg = prometheus_client.check_health(base_url=url)
     except (ValueError, PermissionError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import time
 from typing import Literal
 
@@ -59,7 +60,10 @@ def render_live_monitoring(theme_mode: Literal["light", "dark"] = "light") -> No
     )
 
     def _fmt(v, suffix: str = "", digits: int = 1) -> str:
-        return "N/A" if v is None else f"{float(v):.{digits}f}{suffix}"
+        return "N/A" if v is None else html.escape(f"{float(v):.{digits}f}{suffix}")
+
+    active_conn = html.escape(str(latest.get("db_active_connections")))
+    max_conn = html.escape(str(latest.get("db_max_connections")))
 
     # Compact summary metrics
     st.markdown(
@@ -83,7 +87,7 @@ def render_live_monitoring(theme_mode: Literal["light", "dark"] = "light") -> No
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">Database Latency</div>
                 <div class="rc-kpi-value">{_fmt(latest.get('db_latency_ms'), ' ms')}</div>
-                <div class="rc-kpi-sub">Pool: {_fmt(latest.get('db_connection_usage_pct'), '%')} ({latest.get('db_active_connections')}/{latest.get('db_max_connections')})</div>
+                <div class="rc-kpi-sub">Pool: {_fmt(latest.get('db_connection_usage_pct'), '%')} ({active_conn}/{max_conn})</div>
             </div>
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">Network</div>

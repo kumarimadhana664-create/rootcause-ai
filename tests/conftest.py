@@ -10,14 +10,20 @@ from backend.config import settings_manager
 from backend.database.repository import repository
 from backend.monitoring.simulator import simulator
 from backend.schemas import ScenarioType
+from backend.security.middleware import RateLimitMiddleware
 
 
 @pytest.fixture(autouse=True)
 def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Point repository and settings to a clean temporary SQLite database per test."""
     test_db = tmp_path / "test_rootcause.db"
+    RateLimitMiddleware.clear_all_local()
     settings_manager.update(
         {
+            "environment": "development",
+            "allow_public_registration": True,
+            "allow_private_integrations": True,
+            "auth_rate_limit_per_minute": 20,
             "monitoring_mode": "simulated",
             "anomaly_sensitivity": "medium",
             "llm_provider": "deterministic",

@@ -37,13 +37,17 @@ class AppSettings(BaseSettings):
     metric_retention_rows: int = Field(default=500, ge=100, le=50000)
 
     # Authentication & session security
+    allow_public_registration: bool = True
+    allow_private_integrations: bool = True
     session_access_ttl_minutes: int = Field(default=30, ge=5, le=240)
     session_refresh_ttl_days: int = Field(default=7, ge=1, le=30)
     max_failed_login_attempts: int = Field(default=5, ge=3, le=20)
     login_lockout_minutes: int = Field(default=15, ge=1, le=120)
-    cookie_secure: bool = False  # Set true in HTTPS production
+    cookie_secure: bool = False  # Enforced True automatically when environment == "production"
+    redis_url: str = ""
     rate_limit_per_minute: int = Field(default=120, ge=20, le=2000)
     auth_rate_limit_per_minute: int = Field(default=20, ge=5, le=200)
+    workflow_rate_limit_per_minute: int = Field(default=30, ge=5, le=500)
 
     # Optional environment-based initial admin bootstrap (never hardcoded!)
     bootstrap_admin_email: str = ""
@@ -93,6 +97,7 @@ class AppSettings(BaseSettings):
         has_key = bool(self.llm_api_key and self.llm_api_key.strip())
         data["llm_api_key"] = "********" if has_key else ""
         data["has_api_key"] = has_key
+        data["redis_url"] = "********" if (self.redis_url and self.redis_url.strip()) else ""
         data.pop("bootstrap_admin_password", None)
         data.pop("bootstrap_admin_email", None)
         return data

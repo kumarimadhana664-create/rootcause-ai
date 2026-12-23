@@ -56,25 +56,28 @@ def render_auth_page(theme_mode: Literal["light", "dark"] = "dark") -> None:
                             st.error(str(result))
 
         with tab_register:
-            with st.form("rc_register_form"):
-                full_name = st.text_input("Full Name", placeholder="Alex Rivera")
-                reg_email = st.text_input("Work Email", placeholder="alex@company.com")
-                reg_password = st.text_input(
-                    "Password",
-                    type="password",
-                    help="Min 10 characters with uppercase, lowercase, digit, and special symbol.",
-                )
-                reg_confirm = st.text_input("Confirm Password", type="password")
-                submit_reg = st.form_submit_button("Create Account", type="primary", use_container_width=True)
-                if submit_reg:
-                    if reg_password != reg_confirm:
-                        st.error("Passwords do not match.")
-                    else:
-                        ok, msg = api_client.register(reg_email.strip(), reg_password, full_name.strip())
-                        if ok:
-                            st.success(msg)
+            if has_users and not auth_status.get("allow_public_registration", True):
+                st.warning("Public registration is disabled by administrator policy. Contact an Admin to provision an account.")
+            else:
+                with st.form("rc_register_form"):
+                    full_name = st.text_input("Full Name", placeholder="Alex Rivera")
+                    reg_email = st.text_input("Work Email", placeholder="alex@company.com")
+                    reg_password = st.text_input(
+                        "Password",
+                        type="password",
+                        help="Min 10 characters with uppercase, lowercase, digit, and special symbol.",
+                    )
+                    reg_confirm = st.text_input("Confirm Password", type="password")
+                    submit_reg = st.form_submit_button("Create Account", type="primary", use_container_width=True)
+                    if submit_reg:
+                        if reg_password != reg_confirm:
+                            st.error("Passwords do not match.")
                         else:
-                            st.error(msg)
+                            ok, msg = api_client.register(reg_email.strip(), reg_password, full_name.strip())
+                            if ok:
+                                st.success(msg)
+                            else:
+                                st.error(msg)
 
         st.caption(
             f"Password Hashing: `{auth_status.get('hash_algorithm', 'argon2id').upper()}` | "

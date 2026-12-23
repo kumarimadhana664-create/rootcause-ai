@@ -141,7 +141,6 @@ class LLMProvider:
             if provider == "ollama":
                 base = validate_external_url(
                     cfg.ollama_base_url,
-                    allow_localhost=True,
                     label="Ollama base URL",
                 )
                 url = f"{base.rstrip('/')}/api/chat"

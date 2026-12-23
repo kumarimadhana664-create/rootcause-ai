@@ -9,14 +9,13 @@ Security policy:
 
 from __future__ import annotations
 
-import ipaddress
 import math
-from urllib.parse import urlparse
 
 import httpx
 
 from backend.config import settings_manager
 from backend.schemas import DataSourceType, MetricSample, utc_now_iso
+from backend.security.middleware import validate_external_url
 
 
 class ReadOnlyViolationError(PermissionError):
@@ -24,7 +23,6 @@ class ReadOnlyViolationError(PermissionError):
 
 
 ALLOWED_HTTP_METHODS = frozenset({"GET"})
-BLOCKED_METADATA_HOSTS = frozenset({"metadata.google.internal", "metadata.internal"})
 
 
 class ReadOnlyPrometheusClient:
@@ -34,36 +32,22 @@ class ReadOnlyPrometheusClient:
         self._transport = transport
 
     @staticmethod
-    def validate_read_only_request(method: str, url: str) -> None:
-        """Enforce GET-only HTTP methods, valid HTTP(S) schemes, and SSRF protections."""
+    def validate_read_only_request(method: str, url: str, *, resolve_dns: bool = True) -> None:
+        """Enforce GET-only HTTP methods, valid HTTP(S) schemes, and SSRF + DNS protections."""
         normalized_method = (method or "").strip().upper()
         if normalized_method not in ALLOWED_HTTP_METHODS:
             raise ReadOnlyViolationError(
                 f"Security policy blocks '{normalized_method}' against monitored systems. "
                 "Only HTTP GET is permitted in READ-ONLY MODE."
             )
-        parsed = urlparse(url)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc or not parsed.hostname:
-            raise ValueError(f"Invalid Prometheus URL: '{url}'")
-
-        hostname = parsed.hostname.lower()
-        if hostname in BLOCKED_METADATA_HOSTS:
-            raise ReadOnlyViolationError(f"Blocked metadata endpoint host: '{hostname}'")
-
         try:
-            ip = ipaddress.ip_address(hostname)
-            if ip.is_link_local or ip.is_multicast:
-                raise ReadOnlyViolationError(f"Blocked link-local/multicast IP: '{hostname}'")
-        except ValueError:
-            pass  # Domain name, not an IP literal
-
-        allowed = [h.strip().lower() for h in settings_manager.get().prometheus_allowed_hosts if h.strip()]
-        if allowed and hostname not in allowed:
-            raise ReadOnlyViolationError(f"Host '{hostname}' is not in prometheus_allowed_hosts.")
+            validate_external_url(url, resolve_dns=resolve_dns, label="Prometheus URL")
+        except PermissionError as exc:
+            raise ReadOnlyViolationError(str(exc)) from exc
 
     def _get_json(self, url: str, params: dict | None = None, timeout: float = 4.0) -> dict:
         """Execute a strictly validated HTTP GET request."""
-        self.validate_read_only_request("GET", url)
+        self.validate_read_only_request("GET", url, resolve_dns=(self._transport is None))
         client_kwargs: dict = {"timeout": timeout, "follow_redirects": False}
         if self._transport is not None:
             client_kwargs["transport"] = self._transport
@@ -84,7 +68,7 @@ class ReadOnlyPrometheusClient:
         eff_timeout = timeout or cfg.prometheus_timeout_seconds
         endpoint = f"{target}/api/v1/status/runtimeinfo"
         try:
-            self.validate_read_only_request("GET", endpoint)
+            self.validate_read_only_request("GET", endpoint, resolve_dns=(self._transport is None))
             data = self._get_json(endpoint, timeout=eff_timeout)
             status = data.get("status", "unknown")
             return status == "success", f"Prometheus reachable (status={status}, GET-only verified)"

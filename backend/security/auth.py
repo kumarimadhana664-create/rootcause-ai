@@ -14,7 +14,7 @@ from typing import Any, Callable
 from fastapi import Depends, HTTPException, Request, status
 
 from backend.config import settings_manager
-from backend.database.models import get_connection, init_database
+from backend.database.models import get_connection, get_immediate_connection, init_database
 from backend.security.audit import audit_logger
 
 
@@ -191,6 +191,7 @@ class AuthService:
         role: UserRole | None = None,
         ip_address: str = "",
         allow_admin_role: bool = False,
+        bypass_public_flag: bool = False,
         db_path: str | None = None,
     ) -> AuthenticatedUser:
         clean_email = validate_email(email)
@@ -201,22 +202,26 @@ class AuthService:
 
         target = self._db_path(db_path)
         init_database(target)
-
-        # First registered account automatically becomes admin so a fresh deployment is manageable
-        existing_count = self.count_users(target)
-        if existing_count == 0:
-            assigned_role = UserRole.ADMIN
-        elif role is not None and allow_admin_role:
-            assigned_role = role
-        else:
-            # Never allow self-escalation to admin on public registration
-            assigned_role = UserRole.VIEWER if role in (None, UserRole.ADMIN) else role
-
-        user_id = f"usr-{uuid.uuid4().hex[:10]}"
         pw_hash = hash_password(password)
         now_iso = _now_utc().isoformat()
+        user_id = f"usr-{uuid.uuid4().hex[:10]}"
+        cfg = settings_manager.get()
 
-        with get_connection(target) as conn:
+        # Atomic BEGIN IMMEDIATE transaction prevents concurrent first-user Admin race
+        with get_immediate_connection(target) as conn:
+            row_cnt = conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()
+            existing_count = int(row_cnt["cnt"]) if row_cnt else 0
+
+            if existing_count > 0 and not cfg.allow_public_registration and not bypass_public_flag:
+                raise PermissionError("Public registration is disabled by administrator policy.")
+
+            if existing_count == 0:
+                assigned_role = UserRole.ADMIN
+            elif role is not None and allow_admin_role:
+                assigned_role = role
+            else:
+                assigned_role = UserRole.VIEWER if role in (None, UserRole.ADMIN) else role
+
             existing = conn.execute("SELECT user_id FROM users WHERE email = ?", (clean_email,)).fetchone()
             if existing:
                 raise ValueError("An account with this email already exists.")

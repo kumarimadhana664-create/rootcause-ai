@@ -12,10 +12,13 @@ import sqlite3
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Lock
 from typing import Iterator
 
 
-CURRENT_SCHEMA_VERSION = 2
+CURRENT_SCHEMA_VERSION = 3
+_DB_INIT_LOCK = Lock()
+_INITIALIZED_DBS: set[str] = set()
 
 SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -130,6 +133,18 @@ CREATE INDEX IF NOT EXISTS idx_sessions_family ON sessions(family_id);
 CREATE INDEX IF NOT EXISTS idx_login_attempts_lookup ON login_attempts(email, ip_address, attempted_at);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_ts ON audit_logs(timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_event ON audit_logs(event_type);
+
+CREATE TABLE IF NOT EXISTS performance_samples (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recorded_at TEXT NOT NULL,
+    metric_kind TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    duration_ms REAL NOT NULL,
+    status_code INTEGER NOT NULL DEFAULT 200,
+    timed_out INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_perf_samples_kind_ts ON performance_samples(metric_kind, recorded_at DESC);
 """
 
 
@@ -151,20 +166,27 @@ def _ensure_incident_columns(conn: sqlite3.Connection) -> None:
 
 def init_database(db_path: str | Path) -> None:
     """Create and migrate local SQLite tables with WAL durability and foreign keys."""
-    path = Path(db_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(str(path), timeout=10.0) as conn:
-        conn.execute("PRAGMA journal_mode=WAL;")
-        conn.execute("PRAGMA foreign_keys=ON;")
-        conn.execute("PRAGMA busy_timeout=10000;")
-        conn.executescript(SCHEMA_V1)
-        _ensure_incident_columns(conn)
-        conn.executescript(SCHEMA_V2_AUTH_AUDIT)
-        conn.execute(
-            "INSERT OR IGNORE INTO schema_migrations (version) VALUES (?)",
-            (CURRENT_SCHEMA_VERSION,),
-        )
-        conn.commit()
+    resolved = str(Path(db_path).resolve())
+    if resolved in _INITIALIZED_DBS and Path(db_path).exists():
+        return
+    with _DB_INIT_LOCK:
+        if resolved in _INITIALIZED_DBS and Path(db_path).exists():
+            return
+        path = Path(db_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(str(path), timeout=15.0) as conn:
+            conn.execute("PRAGMA busy_timeout=10000;")
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("PRAGMA foreign_keys=ON;")
+            conn.executescript(SCHEMA_V1)
+            _ensure_incident_columns(conn)
+            conn.executescript(SCHEMA_V2_AUTH_AUDIT)
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version) VALUES (?)",
+                (CURRENT_SCHEMA_VERSION,),
+            )
+            conn.commit()
+        _INITIALIZED_DBS.add(resolved)
 
 
 def check_database_ready(db_path: str | Path) -> tuple[bool, str]:
@@ -181,16 +203,20 @@ def check_database_ready(db_path: str | Path) -> tuple[bool, str]:
 
 @contextmanager
 def get_connection(db_path: str | Path) -> Iterator[sqlite3.Connection]:
-    """Yield a SQLite connection with WAL mode, foreign keys, and latency tracking."""
+    """Yield a SQLite connection with WAL mode, foreign keys, and connect/query latency tracking."""
     from backend.security.middleware import performance_monitor
 
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    t0 = time.perf_counter()
+    t_conn0 = time.perf_counter()
     conn = sqlite3.connect(str(path), timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON;")
     conn.execute("PRAGMA busy_timeout=10000;")
+    connect_ms = (time.perf_counter() - t_conn0) * 1000.0
+    performance_monitor.record_db_connect(connect_ms)
+
+    t_query0 = time.perf_counter()
     try:
         yield conn
         conn.commit()
@@ -199,4 +225,12 @@ def get_connection(db_path: str | Path) -> Iterator[sqlite3.Connection]:
         raise
     finally:
         conn.close()
-        performance_monitor.record_db_query((time.perf_counter() - t0) * 1000.0)
+        performance_monitor.record_db_query((time.perf_counter() - t_query0) * 1000.0)
+
+
+@contextmanager
+def get_immediate_connection(db_path: str | Path) -> Iterator[sqlite3.Connection]:
+    """Yield a SQLite connection inside an immediate write-locked transaction."""
+    with get_connection(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        yield conn

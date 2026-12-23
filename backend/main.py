@@ -14,6 +14,7 @@ from backend.config import settings_manager
 from backend.database.models import init_database
 from backend.security.auth import UserRole, auth_service
 from backend.security.middleware import (
+    CSRFMiddleware,
     PerformanceTelemetryMiddleware,
     RateLimitMiddleware,
     SecurityHeadersMiddleware,
@@ -76,10 +77,12 @@ def create_app() -> FastAPI:
         allow_headers=["Authorization", "Content-Type", "X-CSRF-Token"],
     )
     app.add_middleware(SecurityHeadersMiddleware, is_production=is_prod)
+    app.add_middleware(CSRFMiddleware)
     app.add_middleware(
         RateLimitMiddleware,
         requests_per_minute=cfg.rate_limit_per_minute,
         auth_requests_per_minute=cfg.auth_rate_limit_per_minute,
+        workflow_requests_per_minute=cfg.workflow_rate_limit_per_minute,
     )
     app.add_middleware(PerformanceTelemetryMiddleware)
     app.include_router(router)

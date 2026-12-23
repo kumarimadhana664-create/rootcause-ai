@@ -17,6 +17,7 @@ def render_performance(theme_mode: Literal["light", "dark"] = "dark") -> None:
     t = get_theme_tokens(theme_mode)
     perf = api_client.get_performance()
     api_lat = perf.get("api_latency", {})
+    db_conn_lat = perf.get("database_connect_latency", {})
     db_lat = perf.get("database_latency", {})
     wf_lat = perf.get("ai_workflow_latency", {})
     agent_map = perf.get("agent_latency", {})
@@ -58,7 +59,7 @@ def render_performance(theme_mode: Literal["light", "dark"] = "dark") -> None:
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">DB Query Avg / P95</div>
                 <div class="rc-kpi-value">{db_lat.get('avg_ms', 0):.1f} / {db_lat.get('p95_ms', 0):.1f} ms</div>
-                <div class="rc-kpi-sub">Samples: {db_lat.get('count', 0)}</div>
+                <div class="rc-kpi-sub">Connect avg: {db_conn_lat.get('avg_ms', 0):.2f} ms ({db_lat.get('count', 0)} queries)</div>
             </div>
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">AI Workflow / Timeouts</div>

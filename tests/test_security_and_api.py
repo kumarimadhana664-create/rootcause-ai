@@ -303,3 +303,114 @@ def test_fastapi_endpoints_end_to_end_authenticated() -> None:
         assert settings_resp.status_code == 200
         assert "secret-key-xyz" not in settings_resp.text
         assert settings_resp.json()["llm_api_key"] == "********"
+
+
+def test_concurrent_first_user_registration_yields_single_admin() -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _reg(i: int):
+        return auth_service.register_user(
+            email=f"race{i}@rootcause.local",
+            password=STRONG_PW,
+            full_name=f"Race User {i}",
+        )
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        users = list(pool.map(_reg, range(5)))
+
+    admins = [u for u in users if u.role == UserRole.ADMIN]
+    viewers = [u for u in users if u.role == UserRole.VIEWER]
+    assert len(admins) == 1
+    assert len(viewers) == 4
+
+
+def test_disable_public_registration() -> None:
+    with TestClient(app) as client:
+        # First user (bootstrap admin) succeeds
+        r1 = client.post(
+            "/api/v1/auth/register",
+            json={"email": "first@rootcause.local", "password": STRONG_PW, "full_name": "First Admin"},
+        )
+        assert r1.status_code == 201
+        settings_manager.update({"allow_public_registration": False})
+        r2 = client.post(
+            "/api/v1/auth/register",
+            json={"email": "second@rootcause.local", "password": STRONG_PW, "full_name": "Second User"},
+        )
+        assert r2.status_code == 403
+
+
+def test_csrf_protection_for_cookie_authenticated_requests() -> None:
+    with TestClient(app) as client:
+        data, _ = _register_and_login(client, "csrf@rootcause.local", STRONG_PW, "CSRF User")
+        assert "rc_access_token" in client.cookies
+        assert "rc_csrf_token" in client.cookies
+        csrf_val = data["csrf_token"]
+
+        # Cookie-authenticated POST without X-CSRF-Token must be rejected
+        no_csrf = client.post("/api/v1/simulator/scenario", json={"scenario": "normal"})
+        assert no_csrf.status_code == 403
+
+        # With matching X-CSRF-Token it succeeds
+        with_csrf = client.post(
+            "/api/v1/simulator/scenario",
+            json={"scenario": "normal"},
+            headers={"X-CSRF-Token": csrf_val},
+        )
+        assert with_csrf.status_code == 200
+
+
+def test_ssrf_dns_rebinding_protection(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    def _fake_getaddrinfo_metadata(host, port, type=0):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", port))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_getaddrinfo_metadata)
+    with pytest.raises(PermissionError):
+        validate_external_url("http://rebind.attacker.example:9090/api/v1/query", resolve_dns=True)
+
+    def _fake_getaddrinfo_loopback(host, port, type=0):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_getaddrinfo_loopback)
+    settings_manager.update({"environment": "production", "allow_private_integrations": False})
+    with pytest.raises(PermissionError):
+        validate_external_url("http://internal-dns.example:9090", resolve_dns=True)
+
+
+def test_rate_limiting_returns_429_with_retry_after() -> None:
+    from backend.main import create_app
+
+    settings_manager.update({"auth_rate_limit_per_minute": 5})
+    rl_app = create_app()
+    with TestClient(rl_app) as client:
+        for _ in range(5):
+            client.get("/api/v1/auth/status")
+        blocked = client.get("/api/v1/auth/status")
+        assert blocked.status_code == 429
+        assert blocked.headers.get("Retry-After") == "60"
+
+
+def test_readiness_returns_503_on_database_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    with TestClient(app) as client:
+        monkeypatch.setattr(settings_manager._settings, "database_path", "Z:/nonexistent_drive_path/bad.db")
+        ready = client.get("/api/v1/ready")
+        assert ready.status_code == 503
+        assert ready.json()["ready"] is False
+
+
+def test_performance_telemetry_includes_db_connect_and_query_latency() -> None:
+    with TestClient(app) as client:
+        _, headers = _register_and_login(client, "perf@rootcause.local", STRONG_PW, "Perf Admin")
+        client.post("/api/v1/workflows/run", json={"scenario": "db_connection_exhaustion"}, headers=headers)
+        perf = client.get("/api/v1/performance", headers=headers)
+        assert perf.status_code == 200
+        body = perf.json()
+        assert body["persistence_backend"] == "sqlite+memory"
+        assert "database_connect_latency" in body
+        assert "database_latency" in body
+        assert body["database_connect_latency"]["count"] >= 1
+        assert body["database_latency"]["count"] >= 1
+        assert body["ai_workflow_latency"]["count"] >= 1
+
