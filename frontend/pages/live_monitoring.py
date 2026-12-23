@@ -58,34 +58,37 @@ def render_live_monitoring(theme_mode: Literal["light", "dark"] = "light") -> No
         f"Last Sample: `{latest['timestamp']}`"
     )
 
+    def _fmt(v, suffix: str = "", digits: int = 1) -> str:
+        return "N/A" if v is None else f"{float(v):.{digits}f}{suffix}"
+
     # Compact summary metrics
     st.markdown(
         f"""
         <div class="rc-kpi-strip">
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">CPU Usage</div>
-                <div class="rc-kpi-value">{latest['cpu_usage']:.1f}%</div>
-                <div class="rc-kpi-sub">Memory: {latest['memory_usage']:.1f}%</div>
+                <div class="rc-kpi-value">{_fmt(latest.get('cpu_usage'), '%')}</div>
+                <div class="rc-kpi-sub">Memory: {_fmt(latest.get('memory_usage'), '%')}</div>
             </div>
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">Disk Utilization</div>
-                <div class="rc-kpi-value">{latest['disk_usage']:.1f}%</div>
+                <div class="rc-kpi-value">{_fmt(latest.get('disk_usage'), '%')}</div>
                 <div class="rc-kpi-sub">Volume /var/lib/pg</div>
             </div>
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">API Response Time</div>
-                <div class="rc-kpi-value">{latest['api_response_time_ms']:.0f} ms</div>
-                <div class="rc-kpi-sub">HTTP 5xx: {latest['http_error_rate_pct']:.2f}%</div>
+                <div class="rc-kpi-value">{_fmt(latest.get('api_response_time_ms'), ' ms', 0)}</div>
+                <div class="rc-kpi-sub">HTTP 5xx: {_fmt(latest.get('http_error_rate_pct'), '%', 2)}</div>
             </div>
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">Database Latency</div>
-                <div class="rc-kpi-value">{latest['db_latency_ms']:.1f} ms</div>
-                <div class="rc-kpi-sub">Pool: {latest['db_connection_usage_pct']:.1f}% ({latest['db_active_connections']}/{latest['db_max_connections']})</div>
+                <div class="rc-kpi-value">{_fmt(latest.get('db_latency_ms'), ' ms')}</div>
+                <div class="rc-kpi-sub">Pool: {_fmt(latest.get('db_connection_usage_pct'), '%')} ({latest.get('db_active_connections')}/{latest.get('db_max_connections')})</div>
             </div>
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">Network</div>
-                <div class="rc-kpi-value">{latest['network_traffic_mbps']:.1f} Mbps</div>
-                <div class="rc-kpi-sub">RTT: {latest['network_latency_ms']:.1f} ms</div>
+                <div class="rc-kpi-value">{_fmt(latest.get('network_traffic_mbps'), ' Mbps')}</div>
+                <div class="rc-kpi-sub">RTT: {_fmt(latest.get('network_latency_ms'), ' ms')}</div>
             </div>
         </div>
         """,

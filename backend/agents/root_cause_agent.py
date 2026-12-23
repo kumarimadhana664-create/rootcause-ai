@@ -50,6 +50,12 @@ class RootCauseDiagnosisAgent:
                 if isinstance(raw_alts, list)
                 else deterministic.alternative_possible_causes
             )
+            raw_recs = llm_result.get("recommendations")
+            recs = (
+                [str(item) for item in raw_recs if str(item).strip()][:6]
+                if isinstance(raw_recs, list)
+                else deterministic.recommendations
+            )
             diagnosis = RootCauseDiagnosis(
                 affected_service=deterministic.affected_service,
                 affected_component=str(llm_result.get("affected_component") or deterministic.affected_component),
@@ -58,10 +64,15 @@ class RootCauseDiagnosisAgent:
                 detailed_explanation=str(llm_result.get("detailed_explanation") or deterministic.detailed_explanation),
                 causal_chain=deterministic.causal_chain,
                 alternative_possible_causes=alt_causes,
+                recommendations=recs,
                 reasoning_mode="llm_assisted",
                 llm_provider_used=provider_used,
             )
         else:
+            if not deterministic.recommendations:
+                deterministic = deterministic.model_copy(
+                    update={"recommendations": self._default_recommendations(deterministic.probable_root_cause)}
+                )
             diagnosis = deterministic
 
         duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -91,14 +102,18 @@ class RootCauseDiagnosisAgent:
         event_blob = " ".join(f"{e.event_type} {e.description}" for e in findings.correlated_events).lower()
         has_logs = len(findings.related_logs) > 0
 
-        cpu_val = float(metrics.get("cpu_usage", 0.0))
-        mem_val = float(metrics.get("memory_usage", 0.0))
-        db_conn_val = float(metrics.get("db_connection_usage_pct", 0.0))
-        db_lat_val = float(metrics.get("db_latency_ms", 0.0))
-        api_lat_val = float(metrics.get("api_response_time_ms", 0.0))
-        err_val = float(metrics.get("http_error_rate_pct", 0.0))
-        disk_val = float(metrics.get("disk_usage", 0.0))
-        net_lat_val = float(metrics.get("network_latency_ms", 0.0))
+        def _num(key: str) -> float:
+            val = metrics.get(key)
+            return float(val) if val is not None else 0.0
+
+        cpu_val = _num("cpu_usage")
+        mem_val = _num("memory_usage")
+        db_conn_val = _num("db_connection_usage_pct")
+        db_lat_val = _num("db_latency_ms")
+        api_lat_val = _num("api_response_time_ms")
+        err_val = _num("http_error_rate_pct")
+        disk_val = _num("disk_usage")
+        net_lat_val = _num("network_latency_ms")
 
         # 1. Cascading multi-anomaly under traffic surge
         if (
@@ -392,6 +407,60 @@ class RootCauseDiagnosisAgent:
             causal_chain=[],
             alternative_possible_causes=["Baseline noise"],
         )
+
+    @staticmethod
+    def _default_recommendations(root_cause: str) -> list[str]:
+        cause = root_cause.lower()
+        if "connection pool" in cause:
+            return [
+                "Inspect active DB sessions and long-running queries in pg_stat_activity (read-only).",
+                "Review application connection pool sizing, acquisition timeout, and lease release paths.",
+                "Verify whether an external connection pooler (e.g., PgBouncer) is needed under peak load.",
+                "Check recent deployments for unclosed transactions or missing SQL indexes.",
+            ]
+        if "traffic surge" in cause:
+            return [
+                "Inspect ingress rate limiting and WAF logs for bot or retry-storm traffic.",
+                "Compare current request volume against autoscaling thresholds for compute and DB tiers.",
+                "Review upstream client retry backoff policies to prevent cascading amplification.",
+            ]
+        if "cpu saturation" in cause:
+            return [
+                "Capture CPU profiling flamegraph on affected workers during elevated load.",
+                "Audit hot request handlers for expensive serialization, regex backtracking, or tight loops.",
+                "Check container CPU quota limits and recent batch/cron job overlaps.",
+            ]
+        if "memory" in cause or "heap" in cause:
+            return [
+                "Compare heap dump snapshots to identify growing object retainers.",
+                "Audit in-memory caches for missing TTL or unbounded eviction policies.",
+                "Review GC pause metrics and adjust heap sizing only after root leak confirmation.",
+            ]
+        if "storage" in cause or "disk" in cause:
+            return [
+                "Inspect directory-level disk usage and PostgreSQL WAL retention / replication slots.",
+                "Verify log rotation policies and check whether verbose debug logging is enabled.",
+            ]
+        if "regression" in cause or "http 500" in cause:
+            return [
+                "Review diff and config changes from the most recent deployment rollout.",
+                "Inspect structured exception stack traces for missing keys or schema mismatches.",
+                "Evaluate canary rollback procedures if error rate remains elevated.",
+            ]
+        if "network" in cause:
+            return [
+                "Verify cross-AZ network health and cloud provider status page.",
+                "Inspect TCP retransmission counters, MTU settings, and host NIC saturation.",
+            ]
+        if "payment-gateway" in cause or "downstream" in cause:
+            return [
+                "Check downstream PSP status page and correlate outbound HTTP timeouts.",
+                "Review circuit-breaker and client timeout settings to avoid thread starvation.",
+            ]
+        return [
+            "Collect additional logs, distributed traces, and deployment events for the incident window.",
+            "Continue monitoring metric trends before taking any infrastructure action.",
+        ]
 
 
 root_cause_agent = RootCauseDiagnosisAgent()

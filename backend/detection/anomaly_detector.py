@@ -54,8 +54,13 @@ class AnomalyDetector:
 
     def __init__(self) -> None:
         self._feature_fields = [spec.field for spec in METRIC_SPECS]
-        self._cached_if_key: tuple[int, tuple[float, ...]] | None = None
+        self._cached_if_key: tuple[int, str, tuple[float, ...], tuple[float, ...]] | None = None
         self._cached_if_model: IsolationForest | None = None
+
+    def invalidate_cache(self) -> None:
+        """Explicitly invalidate the cached IsolationForest model."""
+        self._cached_if_key = None
+        self._cached_if_model = None
 
     @staticmethod
     def _safe_float(value: object) -> float | None:
@@ -96,7 +101,12 @@ class AnomalyDetector:
         current_row = [self._safe_float(getattr(current, f, 0.0)) or 0.0 for f in self._feature_fields]
         X_train = np.array(rows, dtype=float)
         X_curr = np.array([current_row], dtype=float)
-        cache_key = (len(train_samples), tuple(round(float(m), 1) for m in X_train.mean(axis=0)))
+        cache_key = (
+            len(train_samples),
+            current.data_source.value,
+            tuple(round(float(m), 1) for m in X_train.mean(axis=0)),
+            tuple(round(float(s), 1) for s in X_train.std(axis=0)),
+        )
 
         try:
             if self._cached_if_model is None or self._cached_if_key != cache_key:

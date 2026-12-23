@@ -113,6 +113,7 @@ def generate_incident_pdf(report: IncidentReport) -> bytes:
 
     add_section("Probable Root Cause", report.probable_root_cause)
     add_section("Detailed Explanation", report.detailed_explanation)
+    add_section("Recommended Investigative Steps (Read-Only)", report.recommendations)
     add_section("Confidence Explanation", report.confidence_explanation)
     add_section("Investigation Summary", report.investigation_summary)
     add_section("Confirmed Observations", report.confirmed_observations or report.supporting_evidence)
@@ -172,6 +173,7 @@ def generate_incidents_csv(incidents: list[IncidentReport]) -> str:
             "incident_id",
             "incident_timestamp",
             "severity",
+            "lifecycle_status",
             "affected_service",
             "affected_component",
             "data_source",
@@ -181,6 +183,7 @@ def generate_incidents_csv(incidents: list[IncidentReport]) -> str:
             "expected_baseline",
             "probable_root_cause",
             "confidence_score",
+            "reasoning_mode",
             "diagnosis_status",
             "investigation_status",
             "read_only_verification_status",
@@ -192,6 +195,7 @@ def generate_incidents_csv(incidents: list[IncidentReport]) -> str:
                 _csv_safe(inc.incident_id),
                 _csv_safe(inc.incident_timestamp),
                 _csv_safe(inc.severity.value),
+                _csv_safe(inc.lifecycle_status),
                 _csv_safe(inc.affected_service),
                 _csv_safe(inc.affected_component),
                 _csv_safe(inc.data_source.value),
@@ -201,6 +205,7 @@ def generate_incidents_csv(incidents: list[IncidentReport]) -> str:
                 _csv_safe(inc.expected_baseline),
                 _csv_safe(inc.probable_root_cause),
                 _csv_safe(inc.confidence_score),
+                _csv_safe(inc.reasoning_mode),
                 _csv_safe(inc.diagnosis_status),
                 _csv_safe(inc.investigation_status),
                 _csv_safe(inc.read_only_verification_status),

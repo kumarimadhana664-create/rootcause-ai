@@ -1,4 +1,4 @@
-"""Pydantic schemas for ROOTCAUSE AI telemetry, anomalies, agents, and incident reports."""
+"""Pydantic schemas for ROOTCAUSE AI telemetry, anomalies, agents, auth, and incident reports."""
 
 from __future__ import annotations
 
@@ -44,17 +44,18 @@ class MetricSample(BaseModel):
     service: str = "checkout-api"
     data_source: DataSourceType = DataSourceType.SIMULATED
     scenario: str = "normal"
-    cpu_usage: float = 0.0
-    memory_usage: float = 0.0
-    disk_usage: float = 0.0
-    network_traffic_mbps: float = 0.0
-    network_latency_ms: float = 0.0
-    api_response_time_ms: float = 0.0
-    http_error_rate_pct: float = 0.0
-    db_latency_ms: float = 0.0
-    db_connection_usage_pct: float = 0.0
+    cpu_usage: float | None = None
+    memory_usage: float | None = None
+    disk_usage: float | None = None
+    network_traffic_mbps: float | None = None
+    network_latency_ms: float | None = None
+    api_response_time_ms: float | None = None
+    http_error_rate_pct: float | None = None
+    db_latency_ms: float | None = None
+    db_connection_usage_pct: float | None = None
     db_active_connections: int | None = None
     db_max_connections: int | None = None
+    unavailable_metrics: list[str] = Field(default_factory=list)
 
 
 class LogEntry(BaseModel):
@@ -149,6 +150,7 @@ class RootCauseDiagnosis(BaseModel):
     detailed_explanation: str
     causal_chain: list[str] = Field(default_factory=list)
     alternative_possible_causes: list[str] = Field(default_factory=list)
+    recommendations: list[str] = Field(default_factory=list)
     reasoning_mode: Literal["deterministic", "llm_assisted"] = "deterministic"
     llm_provider_used: str = "deterministic"
 
@@ -192,8 +194,15 @@ class IncidentReport(BaseModel):
     affected_component: str
     data_source: DataSourceType
     scenario: str = "normal"
+    lifecycle_status: Literal["active", "investigating", "resolved"] = "active"
+    owner_id: str | None = None
+    resolved_at: str | None = None
+    resolution_notes: str = ""
     investigation_status: Literal["completed", "partial", "failed"] = "completed"
     diagnosis_status: Literal["diagnosed", "inconclusive"] = "diagnosed"
+    reasoning_mode: Literal["deterministic", "llm_assisted"] = "deterministic"
+    llm_provider_used: str = "deterministic"
+    workflow_duration_ms: float = 0.0
     detected_abnormal_signal: str
     observed_metric: str
     expected_baseline: str
@@ -201,6 +210,7 @@ class IncidentReport(BaseModel):
     investigation_summary: str
     probable_root_cause: str
     detailed_explanation: str
+    recommendations: list[str] = Field(default_factory=list)
     supporting_evidence: list[str] = Field(default_factory=list)
     correlated_events: list[str] = Field(default_factory=list)
     alternative_possible_causes: list[str] = Field(default_factory=list)
@@ -225,18 +235,49 @@ class WorkflowRunResponse(BaseModel):
     anomalies: list[AnomalyRecord] = Field(default_factory=list)
     incident: IncidentReport | None = None
     agent_executions: list[AgentExecutionRecord] = Field(default_factory=list)
+    workflow_duration_ms: float = 0.0
     message: str = ""
 
 
 class SettingsUpdateRequest(BaseModel):
-    environment: str | None = None
+    environment: str | None = Field(default=None, min_length=1, max_length=60)
     monitoring_mode: Literal["simulated", "prometheus"] | None = None
     monitoring_interval_seconds: int | None = Field(default=None, ge=1, le=300)
     prometheus_url: str | None = None
     prometheus_timeout_seconds: float | None = Field(default=None, ge=0.5, le=30.0)
     anomaly_sensitivity: Literal["low", "medium", "high"] | None = None
     llm_provider: Literal["deterministic", "ollama", "openai", "gemini", "anthropic"] | None = None
-    llm_model: str | None = None
+    llm_model: str | None = Field(default=None, max_length=120)
     llm_api_key: str | None = None
     ollama_base_url: str | None = None
     ui_theme: Literal["light", "dark"] | None = None
+
+
+class RegisterRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=160)
+    password: str = Field(min_length=10, max_length=128)
+    full_name: str = Field(min_length=2, max_length=100)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=160)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(min_length=10, max_length=300)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
+
+
+class AdminUpdateUserRequest(BaseModel):
+    role: Literal["admin", "engineer", "viewer"] | None = None
+    is_active: bool | None = None
+
+
+class IncidentLifecycleUpdateRequest(BaseModel):
+    lifecycle_status: Literal["active", "investigating", "resolved"]
+    resolution_notes: str = Field(default="", max_length=1000)

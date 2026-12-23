@@ -14,13 +14,20 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from frontend.api_client import api_client
+from frontend.pages.admin_panel import render_admin_dashboard, render_audit_logs
 from frontend.pages.ai_agents import render_ai_agents
+from frontend.pages.anomaly_detection import render_anomaly_detection
+from frontend.pages.auth_page import render_auth_page
+from frontend.pages.evidence_explorer import render_evidence_explorer
 from frontend.pages.incidents import render_incidents
 from frontend.pages.live_monitoring import render_live_monitoring
 from frontend.pages.overview import render_overview
+from frontend.pages.performance import render_performance
+from frontend.pages.profile_settings import render_profile_settings
 from frontend.pages.reports import render_reports
 from frontend.pages.root_cause_analysis import render_root_cause_analysis
 from frontend.pages.settings_page import render_settings
+from frontend.pages.system_health import render_system_health
 from frontend.styles.theme import inject_enterprise_css
 
 
@@ -30,36 +37,54 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-PAGES = [
-    "Overview",
-    "Live Monitoring",
-    "Incidents",
-    "AI Agents",
-    "Root Cause Analysis",
-    "Reports",
-    "Settings",
-]
-
-if "nav_page" not in st.session_state:
-    st.session_state["nav_page"] = "Overview"
-
-settings = api_client.get_settings()
 if "ui_theme" not in st.session_state:
-    st.session_state["ui_theme"] = settings.get("ui_theme", "light")
+    st.session_state["ui_theme"] = "dark"
 
 theme_mode = st.session_state["ui_theme"]
 st.markdown(inject_enterprise_css(theme_mode), unsafe_allow_html=True)
 
+# Re-hydrate API client tokens on Streamlit reruns
+auth_tokens = st.session_state.get("auth_tokens")
+if auth_tokens:
+    api_client.set_tokens(auth_tokens.get("access_token"), auth_tokens.get("refresh_token"))
+
+auth_user = st.session_state.get("auth_user")
+if not auth_user:
+    render_auth_page(theme_mode)
+    st.stop()
+
+role = str(auth_user.get("role", "viewer")).lower()
+PAGES = [
+    "Main Dashboard",
+    "System Health",
+    "Live Metrics",
+    "Anomaly Detection",
+    "AI Root-Cause Analysis",
+    "Incident Investigation",
+    "Evidence Explorer",
+    "AI Agent Activity",
+    "Reports & Exports",
+    "Performance Monitoring",
+    "User Profile & Settings",
+]
+if role in {"admin", "engineer"}:
+    PAGES.append("System Settings")
+if role == "admin":
+    PAGES.extend(["Admin Dashboard", "Security & Audit Logs"])
+
+if "nav_page" not in st.session_state or st.session_state["nav_page"] not in PAGES:
+    st.session_state["nav_page"] = "Main Dashboard"
+
+settings = api_client.get_settings()
 incidents = api_client.list_incidents()
-active_count = len(incidents)
+active_count = sum(1 for i in incidents if i.get("lifecycle_status", "active") != "resolved")
 critical_count = sum(1 for i in incidents if i["severity"] == "CRITICAL")
 
-# Left Sidebar Navigation (clean plain text, no decorative emojis)
 with st.sidebar:
     st.markdown("**ROOTCAUSE AI**")
     st.caption("Autonomous Incident Diagnosis")
     st.divider()
-    current_idx = PAGES.index(st.session_state["nav_page"]) if st.session_state["nav_page"] in PAGES else 0
+    current_idx = PAGES.index(st.session_state["nav_page"])
     selected_page = st.radio(
         "Navigation",
         options=PAGES,
@@ -72,16 +97,31 @@ with st.sidebar:
         st.rerun()
 
     st.divider()
-    st.caption(f"Mode: {settings.get('monitoring_mode', 'simulated').upper()}")
-    st.caption(f"Reasoning: {settings.get('llm_provider', 'deterministic')}")
+    st.caption(f"User: {auth_user.get('full_name', '')} ({role.upper()})")
+    st.caption(f"Mode: {str(settings.get('monitoring_mode', 'simulated')).upper()}")
+    st.caption(f"LLM: {settings.get('llm_provider', 'deterministic')}")
     st.caption("Security: READ-ONLY (GET)")
+    col_t, col_o = st.columns(2)
+    with col_t:
+        if st.button("Theme", use_container_width=True):
+            st.session_state["ui_theme"] = "light" if theme_mode == "dark" else "dark"
+            st.rerun()
+    with col_o:
+        if st.button("Sign Out", use_container_width=True):
+            api_client.logout()
+            st.session_state.pop("auth_user", None)
+            st.session_state.pop("auth_tokens", None)
+            st.rerun()
 
-# Top Navigation Bar
 conn_label = "FastAPI Connected" if api_client.api_connected else "In-Process Engine"
 conn_pill_class = "rc-pill-info" if api_client.api_connected else "rc-pill"
 alert_pill_class = "rc-pill-danger" if critical_count > 0 else ("rc-pill-warn" if active_count > 0 else "rc-pill")
 
-env_escaped = html.escape(str(settings.get("environment", "production-sim")))
+env_escaped = html.escape(str(settings.get("environment", "development")))
+user_escaped = html.escape(str(auth_user.get("full_name", "User")))
+role_escaped = html.escape(role.upper())
+source_label = "REAL (Prometheus)" if settings.get("monitoring_mode") == "prometheus" else "SIMULATED DEMO"
+
 st.markdown(
     f"""
     <div class="rc-topbar">
@@ -91,10 +131,11 @@ st.markdown(
             <span class="rc-brand-sub">Env: {env_escaped}</span>
         </div>
         <div class="rc-topbar-meta">
-            <span class="rc-pill rc-pill-readonly">READ-ONLY MODE</span>
+            <span class="rc-pill rc-pill-readonly">READ-ONLY</span>
+            <span class="rc-pill rc-pill-warn">{source_label}</span>
             <span class="rc-pill {conn_pill_class}">{conn_label}</span>
-            <span class="rc-pill {alert_pill_class}">Incidents: {active_count} ({critical_count} Critical)</span>
-            <span class="rc-pill">SRE On-Call</span>
+            <span class="rc-pill {alert_pill_class}">Active: {active_count} ({critical_count} Critical)</span>
+            <span class="rc-pill">{user_escaped} · {role_escaped}</span>
         </div>
     </div>
     """,
@@ -102,17 +143,31 @@ st.markdown(
 )
 
 page = st.session_state["nav_page"]
-if page == "Overview":
+if page == "Main Dashboard":
     render_overview(theme_mode)
-elif page == "Live Monitoring":
+elif page == "System Health":
+    render_system_health(theme_mode)
+elif page == "Live Metrics":
     render_live_monitoring(theme_mode)
-elif page == "Incidents":
-    render_incidents(theme_mode)
-elif page == "AI Agents":
-    render_ai_agents(theme_mode)
-elif page == "Root Cause Analysis":
+elif page == "Anomaly Detection":
+    render_anomaly_detection(theme_mode)
+elif page == "AI Root-Cause Analysis":
     render_root_cause_analysis(theme_mode)
-elif page == "Reports":
+elif page == "Incident Investigation":
+    render_incidents(theme_mode)
+elif page == "Evidence Explorer":
+    render_evidence_explorer(theme_mode)
+elif page == "AI Agent Activity":
+    render_ai_agents(theme_mode)
+elif page == "Reports & Exports":
     render_reports(theme_mode)
-elif page == "Settings":
+elif page == "Performance Monitoring":
+    render_performance(theme_mode)
+elif page == "User Profile & Settings":
+    render_profile_settings(theme_mode)
+elif page == "System Settings":
     render_settings(theme_mode)
+elif page == "Admin Dashboard":
+    render_admin_dashboard(theme_mode)
+elif page == "Security & Audit Logs":
+    render_audit_logs(theme_mode)

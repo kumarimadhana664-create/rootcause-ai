@@ -1,0 +1,42 @@
+services:
+  backend:
+    build: .
+    container_name: rootcause-backend
+    command: ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "8000:8000"
+    environment:
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+      - READ_ONLY_MODE=true
+      - MONITORING_MODE=${MONITORING_MODE:-simulated}
+      - LLM_PROVIDER=${LLM_PROVIDER:-deterministic}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - DATABASE_PATH=/app/data/rootcause_incidents.db
+      - COOKIE_SECURE=${COOKIE_SECURE:-false}
+      - CORS_ORIGINS=["http://localhost:8501","http://127.0.0.1:8501"]
+      - BOOTSTRAP_ADMIN_EMAIL=${BOOTSTRAP_ADMIN_EMAIL:-}
+      - BOOTSTRAP_ADMIN_PASSWORD=${BOOTSTRAP_ADMIN_PASSWORD:-}
+    volumes:
+      - rootcause_data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/ready')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  frontend:
+    build: .
+    container_name: rootcause-frontend
+    command: ["streamlit", "run", "frontend/app.py", "--server.port=8501", "--server.address=0.0.0.0"]
+    ports:
+      - "8501:8501"
+    environment:
+      - ROOTCAUSE_API_URL=http://backend:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  rootcause_data:

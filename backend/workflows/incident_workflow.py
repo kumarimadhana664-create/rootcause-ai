@@ -55,14 +55,17 @@ class IncidentGraphState(TypedDict, total=False):
     message: str
 
 
+_SHARED_AGENT_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="rc-agent")
+
+
 def _execute_with_timeout(fn: Callable[..., Any], timeout_s: float, *args: Any, **kwargs: Any) -> Any:
-    """Execute an agent step with a hard non-blocking timeout."""
-    pool = ThreadPoolExecutor(max_workers=1)
+    """Execute an agent step with a hard timeout using a bounded shared thread pool."""
+    future = _SHARED_AGENT_EXECUTOR.submit(fn, *args, **kwargs)
     try:
-        future = pool.submit(fn, *args, **kwargs)
         return future.result(timeout=timeout_s)
-    finally:
-        pool.shutdown(wait=False, cancel_futures=True)
+    except FuturesTimeoutError:
+        future.cancel()
+        raise
 
 
 def _node_monitor(state: IncidentGraphState) -> dict[str, Any]:
@@ -403,6 +406,10 @@ def run_incident_workflow(
     persist: bool = True,
 ) -> WorkflowRunResponse:
     """Execute one full multi-agent monitoring & diagnosis cycle via LangGraph."""
+    import time
+    from backend.security.middleware import performance_monitor
+
+    t0 = time.perf_counter()
     initial_state: IncidentGraphState = {
         "run_id": f"run-{uuid.uuid4().hex[:8]}",
         "scenario_override": scenario_override,
@@ -414,6 +421,23 @@ def run_incident_workflow(
         "agent_executions": [],
     }
     final_state = compiled_incident_workflow.invoke(initial_state)
+    total_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+    executions = final_state.get("agent_executions", [])
+    any_timeout = any(ex.execution_status == "timed_out" for ex in executions)
+    performance_monitor.record_workflow(total_ms, timed_out=any_timeout)
+    for ex in executions:
+        performance_monitor.record_agent(
+            ex.agent_name,
+            ex.duration_ms,
+            timed_out=ex.execution_status == "timed_out",
+        )
+
+    report = final_state.get("report")
+    if report is not None:
+        report = report.model_copy(update={"workflow_duration_ms": total_ms})
+        if persist:
+            repository.save_incident(report)
 
     status = final_state.get("status", "no_anomaly")
     if status not in {"no_anomaly", "incident_created", "error"}:
@@ -423,7 +447,8 @@ def run_incident_workflow(
         status=status,  # type: ignore[arg-type]
         snapshot=final_state.get("snapshot"),
         anomalies=final_state.get("anomalies", []),
-        incident=final_state.get("report"),
-        agent_executions=final_state.get("agent_executions", []),
+        incident=report,
+        agent_executions=executions,
+        workflow_duration_ms=total_ms,
         message=final_state.get("message", ""),
     )

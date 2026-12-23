@@ -139,8 +139,11 @@ class MonitoringAgent:
             ("network_latency_ms", "ms", 15.0),
         ]
         for field, unit, min_jump in checks:
-            avg_prev = sum(getattr(p, field) for p in recent) / len(recent)
+            prev_vals = [v for p in recent if (v := getattr(p, field)) is not None]
             curr_val = getattr(current, field)
+            if not prev_vals or curr_val is None:
+                continue
+            avg_prev = sum(prev_vals) / len(prev_vals)
             if curr_val - avg_prev >= min_jump:
                 changes.append(
                     f"[{current.data_source.value}] {field} shifted +{curr_val - avg_prev:.1f}{unit} "

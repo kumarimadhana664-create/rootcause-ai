@@ -51,3 +51,23 @@ def test_langgraph_full_execution_and_sqlite_persistence() -> None:
     csv_text = generate_incidents_csv([saved])
     assert saved.incident_id in csv_text
     assert "probable_root_cause" in csv_text
+
+
+def test_concurrent_workflow_executions_and_sqlite_safety() -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _run_one(idx: int):
+        return run_incident_workflow(
+            scenario_override=ScenarioType.DB_CONNECTION_EXHAUSTION.value,
+            persist=True,
+        )
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(_run_one, range(4)))
+
+    assert len(results) == 4
+    assert all(r.status == "incident_created" for r in results)
+    assert all(r.workflow_duration_ms >= 0.0 for r in results)
+    incidents = repository.list_incidents(limit=20)
+    assert len(incidents) >= 4
+

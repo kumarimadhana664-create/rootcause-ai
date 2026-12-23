@@ -23,8 +23,9 @@ class AppSettings(BaseSettings):
     )
 
     app_name: str = "ROOTCAUSE AI"
-    environment: str = "production-sim"
+    environment: str = "development"
     read_only_mode: bool = True
+    demo_mode: bool = True
 
     api_host: str = "127.0.0.1"
     api_port: int = 8000
@@ -33,6 +34,21 @@ class AppSettings(BaseSettings):
     )
 
     database_path: str = str(BASE_DIR / "data" / "rootcause_incidents.db")
+    metric_retention_rows: int = Field(default=500, ge=100, le=50000)
+
+    # Authentication & session security
+    session_access_ttl_minutes: int = Field(default=30, ge=5, le=240)
+    session_refresh_ttl_days: int = Field(default=7, ge=1, le=30)
+    max_failed_login_attempts: int = Field(default=5, ge=3, le=20)
+    login_lockout_minutes: int = Field(default=15, ge=1, le=120)
+    cookie_secure: bool = False  # Set true in HTTPS production
+    rate_limit_per_minute: int = Field(default=120, ge=20, le=2000)
+    auth_rate_limit_per_minute: int = Field(default=20, ge=5, le=200)
+
+    # Optional environment-based initial admin bootstrap (never hardcoded!)
+    bootstrap_admin_email: str = ""
+    bootstrap_admin_password: str = ""
+    bootstrap_admin_name: str = "System Administrator"
 
     monitoring_mode: Literal["simulated", "prometheus"] = "simulated"
     monitoring_interval_seconds: int = Field(default=5, ge=1, le=300)
@@ -60,9 +76,10 @@ class AppSettings(BaseSettings):
     llm_api_key: str = ""
     ollama_base_url: str = "http://localhost:11434"
     llm_timeout_seconds: float = Field(default=12.0, ge=1.0, le=60.0)
+    llm_max_retries: int = Field(default=2, ge=0, le=4)
 
     agent_timeout_seconds: float = Field(default=15.0, ge=1.0, le=120.0)
-    ui_theme: Literal["light", "dark"] = "light"
+    ui_theme: Literal["light", "dark"] = "dark"
 
     @field_validator("read_only_mode")
     @classmethod
@@ -71,11 +88,13 @@ class AppSettings(BaseSettings):
         return True
 
     def masked_dict(self) -> dict:
-        """Return settings safe for frontend display (never expose API credentials)."""
+        """Return settings safe for frontend display (never expose secrets)."""
         data = self.model_dump()
         has_key = bool(self.llm_api_key and self.llm_api_key.strip())
         data["llm_api_key"] = "********" if has_key else ""
         data["has_api_key"] = has_key
+        data.pop("bootstrap_admin_password", None)
+        data.pop("bootstrap_admin_email", None)
         return data
 
 
@@ -93,8 +112,10 @@ class SettingsManager:
     def update(self, patch: dict) -> AppSettings:
         with self._lock:
             current = self._settings.model_dump()
-            # Never allow disabling read-only mode
+            # Never allow disabling read-only mode or overwriting bootstrap secrets via API
             patch.pop("read_only_mode", None)
+            patch.pop("bootstrap_admin_password", None)
+            patch.pop("bootstrap_admin_email", None)
             # Keep existing key if masked placeholder or omitted
             if "llm_api_key" in patch and patch["llm_api_key"] in ("********", None):
                 patch.pop("llm_api_key")

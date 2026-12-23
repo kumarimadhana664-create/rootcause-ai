@@ -91,7 +91,7 @@ def render_incidents(theme_mode: Literal["light", "dark"] = "light") -> None:
         with col_a:
             if st.button("Open Investigation Workspace", type="primary", use_container_width=True):
                 st.session_state["selected_incident_id"] = chosen_id
-                st.session_state["nav_page"] = "Root Cause Analysis"
+                st.session_state["nav_page"] = "AI Root-Cause Analysis"
                 st.rerun()
         with col_b:
             inc_obj = next((x for x in filtered if x["incident_id"] == chosen_id), None)

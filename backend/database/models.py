@@ -1,19 +1,28 @@
-"""SQLite schema and connection management for ROOTCAUSE AI local storage.
+"""SQLite schema, migrations, WAL configuration, and connection management.
 
 Security boundary: This database stores ONLY ROOTCAUSE AI's own application
-state (incidents, agent execution history, metric snapshots). It is completely
-isolated from monitored infrastructure databases.
+state (incidents, agent execution history, metric snapshots, users, sessions,
+login attempts, and audit logs). It is completely isolated from monitored
+infrastructure databases.
 """
 
 from __future__ import annotations
 
 import sqlite3
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
 
-SCHEMA_SQL = """
+CURRENT_SCHEMA_VERSION = 2
+
+SCHEMA_V1 = """
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version INTEGER PRIMARY KEY,
+    applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS incidents (
     incident_id TEXT PRIMARY KEY,
     incident_timestamp TEXT NOT NULL,
@@ -22,6 +31,10 @@ CREATE TABLE IF NOT EXISTS incidents (
     affected_component TEXT NOT NULL,
     data_source TEXT NOT NULL,
     scenario TEXT NOT NULL,
+    lifecycle_status TEXT NOT NULL DEFAULT 'active',
+    owner_id TEXT,
+    resolved_at TEXT,
+    resolution_notes TEXT NOT NULL DEFAULT '',
     investigation_status TEXT NOT NULL,
     diagnosis_status TEXT NOT NULL,
     detected_abnormal_signal TEXT NOT NULL,
@@ -52,29 +65,132 @@ CREATE TABLE IF NOT EXISTS metric_snapshots (
     scenario TEXT NOT NULL,
     payload_json TEXT NOT NULL
 );
+"""
+
+SCHEMA_V2_AUTH_AUDIT = """
+CREATE TABLE IF NOT EXISTS users (
+    user_id TEXT PRIMARY KEY,
+    email TEXT UNIQUE NOT NULL,
+    full_name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('admin', 'engineer', 'viewer')),
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    last_login_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id TEXT PRIMARY KEY,
+    family_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    access_token_hash TEXT UNIQUE NOT NULL,
+    refresh_token_hash TEXT UNIQUE NOT NULL,
+    access_expires_at TEXT NOT NULL,
+    refresh_expires_at TEXT NOT NULL,
+    revoked INTEGER NOT NULL DEFAULT 0,
+    ip_address TEXT NOT NULL DEFAULT '',
+    user_agent TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL,
+    ip_address TEXT NOT NULL,
+    success INTEGER NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    attempted_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    actor_id TEXT,
+    actor_email TEXT,
+    actor_role TEXT,
+    action TEXT NOT NULL,
+    resource TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'success',
+    ip_address TEXT NOT NULL DEFAULT '',
+    details_json TEXT NOT NULL DEFAULT '{}'
+);
 
 CREATE INDEX IF NOT EXISTS idx_incidents_timestamp ON incidents(incident_timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_incidents_severity ON incidents(severity);
+CREATE INDEX IF NOT EXISTS idx_incidents_lifecycle ON incidents(lifecycle_status);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_timestamp ON agent_runs(execution_timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_agent_runs_incident ON agent_runs(incident_id);
 CREATE INDEX IF NOT EXISTS idx_metrics_timestamp ON metric_snapshots(timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_metrics_source ON metric_snapshots(data_source);
+CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_family ON sessions(family_id);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_lookup ON login_attempts(email, ip_address, attempted_at);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_ts ON audit_logs(timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_event ON audit_logs(event_type);
 """
 
 
+def _ensure_incident_columns(conn: sqlite3.Connection) -> None:
+    """Safely migrate legacy incidents tables missing v2 lifecycle columns."""
+    existing = {
+        row[1] for row in conn.execute("PRAGMA table_info(incidents)").fetchall()
+    }
+    migrations = [
+        ("lifecycle_status", "ALTER TABLE incidents ADD COLUMN lifecycle_status TEXT NOT NULL DEFAULT 'active'"),
+        ("owner_id", "ALTER TABLE incidents ADD COLUMN owner_id TEXT"),
+        ("resolved_at", "ALTER TABLE incidents ADD COLUMN resolved_at TEXT"),
+        ("resolution_notes", "ALTER TABLE incidents ADD COLUMN resolution_notes TEXT NOT NULL DEFAULT ''"),
+    ]
+    for col_name, alter_sql in migrations:
+        if col_name not in existing:
+            conn.execute(alter_sql)
+
+
 def init_database(db_path: str | Path) -> None:
-    """Create local SQLite tables if they do not exist."""
+    """Create and migrate local SQLite tables with WAL durability and foreign keys."""
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(str(path)) as conn:
-        conn.executescript(SCHEMA_SQL)
+    with sqlite3.connect(str(path), timeout=10.0) as conn:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA foreign_keys=ON;")
+        conn.execute("PRAGMA busy_timeout=10000;")
+        conn.executescript(SCHEMA_V1)
+        _ensure_incident_columns(conn)
+        conn.executescript(SCHEMA_V2_AUTH_AUDIT)
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version) VALUES (?)",
+            (CURRENT_SCHEMA_VERSION,),
+        )
         conn.commit()
+
+
+def check_database_ready(db_path: str | Path) -> tuple[bool, str]:
+    """Verify SQLite database is reachable and responsive."""
+    try:
+        t0 = time.perf_counter()
+        with get_connection(db_path) as conn:
+            conn.execute("SELECT 1").fetchone()
+        ms = (time.perf_counter() - t0) * 1000.0
+        return True, f"SQLite ready ({ms:.2f}ms)"
+    except Exception as exc:
+        return False, f"SQLite unavailable: {exc}"
 
 
 @contextmanager
 def get_connection(db_path: str | Path) -> Iterator[sqlite3.Connection]:
-    """Yield a SQLite connection configured with row factory."""
+    """Yield a SQLite connection with WAL mode, foreign keys, and latency tracking."""
+    from backend.security.middleware import performance_monitor
+
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    t0 = time.perf_counter()
     conn = sqlite3.connect(str(path), timeout=10.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON;")
+    conn.execute("PRAGMA busy_timeout=10000;")
     try:
         yield conn
         conn.commit()
@@ -83,3 +199,4 @@ def get_connection(db_path: str | Path) -> Iterator[sqlite3.Connection]:
         raise
     finally:
         conn.close()
+        performance_monitor.record_db_query((time.perf_counter() - t0) * 1000.0)

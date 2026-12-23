@@ -1,15 +1,19 @@
-"""Configurable LLM integration with strict read-only guardrails and deterministic fallback."""
+"""Configurable LLM integration with SSRF validation, prompt-injection defense, retries, caching, and fallback."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
+import time
+from threading import Lock
 from typing import Any
 
 import httpx
 
 from backend.config import settings_manager
+from backend.security.middleware import sanitize_payload_for_llm, validate_external_url
 
 
 logger = logging.getLogger(__name__)
@@ -21,12 +25,19 @@ SYSTEM_GUARDRAIL = (
     "Never propose executing shell commands, restarting services, modifying databases, or altering infrastructure. "
     "Never invent logs or metrics that were not provided. If evidence is incomplete, state what is missing. "
     "Respond strictly in valid JSON with keys: probable_root_cause, affected_component, "
-    "symptom_vs_cause, detailed_explanation, alternative_possible_causes (list of strings)."
+    "symptom_vs_cause, detailed_explanation, alternative_possible_causes (list of strings), "
+    "recommendations (list of strings)."
 )
 
 
 class LLMProvider:
-    """Optional LLM reasoning client with safe timeouts and automatic deterministic fallback."""
+    """Optional LLM reasoning client with safe timeouts, retries, caching, and deterministic fallback."""
+
+    def __init__(self, cache_ttl_seconds: int = 300, max_cache_entries: int = 64) -> None:
+        self._cache_ttl = cache_ttl_seconds
+        self._max_cache_entries = max_cache_entries
+        self._cache_lock = Lock()
+        self._cache: dict[str, tuple[float, dict[str, Any], str]] = {}
 
     @staticmethod
     def _extract_json(text: str) -> dict[str, Any] | None:
@@ -41,6 +52,58 @@ class LLMProvider:
         except json.JSONDecodeError:
             return None
 
+    def _cache_key(self, provider: str, model: str, payload_json: str) -> str:
+        digest = hashlib.sha256(f"{provider}:{model}:{payload_json}".encode("utf-8")).hexdigest()
+        return digest
+
+    def _get_cached(self, key: str) -> tuple[dict[str, Any], str] | None:
+        now = time.time()
+        with self._cache_lock:
+            entry = self._cache.get(key)
+            if not entry:
+                return None
+            expires_at, parsed, label = entry
+            if expires_at < now:
+                self._cache.pop(key, None)
+                return None
+            return parsed, label
+
+    def _put_cached(self, key: str, parsed: dict[str, Any], label: str) -> None:
+        with self._cache_lock:
+            if len(self._cache) >= self._max_cache_entries:
+                oldest_key = min(self._cache, key=lambda k: self._cache[k][0])
+                self._cache.pop(oldest_key, None)
+            self._cache[key] = (time.time() + self._cache_ttl, parsed, label)
+
+    @staticmethod
+    def _post_with_retry(
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        json_body: dict[str, Any],
+        timeout: float,
+        max_retries: int,
+    ) -> httpx.Response:
+        last_exc: Exception | None = None
+        for attempt in range(max_retries + 1):
+            try:
+                with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+                    resp = client.post(url, headers=headers, json=json_body)
+                    if resp.status_code in {429, 502, 503, 504} and attempt < max_retries:
+                        time.sleep(0.4 * (2**attempt))
+                        continue
+                    resp.raise_for_status()
+                    return resp
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
+                last_exc = exc
+                if attempt < max_retries:
+                    time.sleep(0.4 * (2**attempt))
+                    continue
+                raise
+        if last_exc:
+            raise last_exc
+        raise RuntimeError("LLM request failed without response.")
+
     def generate_diagnosis_analysis(self, context_payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
         """Attempt LLM-assisted root cause synthesis; returns (parsed_json, provider_label).
 
@@ -51,45 +114,64 @@ class LLMProvider:
         if provider == "deterministic":
             return None, "deterministic"
 
+        # Sanitize all untrusted telemetry text to mitigate prompt injection
+        safe_payload = sanitize_payload_for_llm(context_payload)
+        payload_json = json.dumps(safe_payload, indent=2, sort_keys=True)[:12000]
+        model_name = cfg.llm_model or "default"
+        cache_key = self._cache_key(provider, model_name, payload_json)
+
+        cached = self._get_cached(cache_key)
+        if cached is not None:
+            return cached
+
         user_prompt = (
             "Analyze the following read-only incident telemetry and evidence. "
             "Identify the most probable root cause, distinguish symptoms from root causes, "
-            "and list plausible alternative causes if evidence is incomplete.\n\n"
+            "list plausible alternative causes if evidence is incomplete, and provide safe "
+            "investigative recommendations.\n\n"
             "<telemetry_data>\n"
-            + json.dumps(context_payload, indent=2)[:12000]
+            + payload_json
             + "\n</telemetry_data>"
         )
 
         try:
+            parsed: dict[str, Any] | None = None
+            label = "deterministic"
+
             if provider == "ollama":
-                url = f"{cfg.ollama_base_url.rstrip('/')}/api/chat"
-                with httpx.Client(timeout=cfg.llm_timeout_seconds) as client:
-                    resp = client.post(
-                        url,
-                        json={
-                            "model": cfg.llm_model or "llama3.1",
-                            "stream": False,
-                            "messages": [
-                                {"role": "system", "content": SYSTEM_GUARDRAIL},
-                                {"role": "user", "content": user_prompt},
-                            ],
-                        },
-                    )
-                    resp.raise_for_status()
-                    content = resp.json().get("message", {}).get("content", "")
-                    parsed = self._extract_json(content)
-                    return (parsed, f"ollama:{cfg.llm_model}") if parsed else (None, "deterministic")
+                base = validate_external_url(
+                    cfg.ollama_base_url,
+                    allow_localhost=True,
+                    label="Ollama base URL",
+                )
+                url = f"{base.rstrip('/')}/api/chat"
+                resp = self._post_with_retry(
+                    url,
+                    json_body={
+                        "model": cfg.llm_model or "llama3.1",
+                        "stream": False,
+                        "messages": [
+                            {"role": "system", "content": SYSTEM_GUARDRAIL},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                    },
+                    timeout=cfg.llm_timeout_seconds,
+                    max_retries=cfg.llm_max_retries,
+                )
+                content = resp.json().get("message", {}).get("content", "")
+                parsed = self._extract_json(content)
+                label = f"ollama:{cfg.llm_model or 'llama3.1'}" if parsed else "deterministic"
 
-            api_key = (cfg.llm_api_key or "").strip()
-            if not api_key:
-                return None, "deterministic"
+            else:
+                api_key = (cfg.llm_api_key or "").strip()
+                if not api_key:
+                    return None, "deterministic"
 
-            if provider == "openai":
-                with httpx.Client(timeout=cfg.llm_timeout_seconds) as client:
-                    resp = client.post(
+                if provider == "openai":
+                    resp = self._post_with_retry(
                         "https://api.openai.com/v1/chat/completions",
                         headers={"Authorization": f"Bearer {api_key}"},
-                        json={
+                        json_body={
                             "model": cfg.llm_model or "gpt-4o-mini",
                             "temperature": 0.1,
                             "messages": [
@@ -97,54 +179,58 @@ class LLMProvider:
                                 {"role": "user", "content": user_prompt},
                             ],
                         },
+                        timeout=cfg.llm_timeout_seconds,
+                        max_retries=cfg.llm_max_retries,
                     )
-                    resp.raise_for_status()
                     content = resp.json()["choices"][0]["message"]["content"]
                     parsed = self._extract_json(content)
-                    return (parsed, f"openai:{cfg.llm_model}") if parsed else (None, "deterministic")
+                    label = f"openai:{cfg.llm_model or 'gpt-4o-mini'}" if parsed else "deterministic"
 
-            if provider == "gemini":
-                model = cfg.llm_model or "gemini-2.0-flash"
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-                with httpx.Client(timeout=cfg.llm_timeout_seconds) as client:
-                    resp = client.post(
+                elif provider == "gemini":
+                    model = cfg.llm_model or "gemini-2.0-flash"
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+                    resp = self._post_with_retry(
                         url,
                         headers={"x-goog-api-key": api_key},
-                        json={
+                        json_body={
                             "systemInstruction": {"parts": [{"text": SYSTEM_GUARDRAIL}]},
                             "contents": [{"parts": [{"text": user_prompt}]}],
                             "generationConfig": {"temperature": 0.1},
                         },
+                        timeout=cfg.llm_timeout_seconds,
+                        max_retries=cfg.llm_max_retries,
                     )
-                    resp.raise_for_status()
                     candidates = resp.json().get("candidates", [])
                     content = candidates[0]["content"]["parts"][0]["text"] if candidates else ""
                     parsed = self._extract_json(content)
-                    return (parsed, f"gemini:{model}") if parsed else (None, "deterministic")
+                    label = f"gemini:{model}" if parsed else "deterministic"
 
-            if provider == "anthropic":
-                with httpx.Client(timeout=cfg.llm_timeout_seconds) as client:
-                    resp = client.post(
+                elif provider == "anthropic":
+                    resp = self._post_with_retry(
                         "https://api.anthropic.com/v1/messages",
                         headers={
                             "x-api-key": api_key,
                             "anthropic-version": "2023-06-01",
                         },
-                        json={
+                        json_body={
                             "model": cfg.llm_model or "claude-3-5-haiku-latest",
                             "max_tokens": 900,
                             "system": SYSTEM_GUARDRAIL,
                             "messages": [{"role": "user", "content": user_prompt}],
                         },
+                        timeout=cfg.llm_timeout_seconds,
+                        max_retries=cfg.llm_max_retries,
                     )
-                    resp.raise_for_status()
                     blocks = resp.json().get("content", [])
                     content = blocks[0].get("text", "") if blocks else ""
                     parsed = self._extract_json(content)
-                    return (parsed, f"anthropic:{cfg.llm_model}") if parsed else (None, "deterministic")
+                    label = f"anthropic:{cfg.llm_model or 'claude-3-5-haiku-latest'}" if parsed else "deterministic"
+
+            if parsed:
+                self._put_cached(cache_key, parsed, label)
+                return parsed, label
 
         except Exception as exc:
-            # Timeout, network failure, or invalid credential -> graceful deterministic fallback
             logger.warning(
                 "LLM provider '%s' failed (%s); falling back to deterministic engine.",
                 provider,

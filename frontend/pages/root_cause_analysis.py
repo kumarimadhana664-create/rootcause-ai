@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 from typing import Literal
 
 import pandas as pd
@@ -88,27 +89,27 @@ def render_root_cause_analysis(theme_mode: Literal["light", "dark"] = "light") -
         <div class="rc-kpi-strip">
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">Incident ID</div>
-                <div class="rc-kpi-value">{inc["incident_id"]}</div>
-                <div class="rc-kpi-sub">{inc["incident_timestamp"][:19]} UTC</div>
+                <div class="rc-kpi-value">{html.escape(str(inc["incident_id"]))}</div>
+                <div class="rc-kpi-sub">{html.escape(str(inc["incident_timestamp"][:19]))} UTC</div>
             </div>
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">Severity</div>
-                <div class="rc-kpi-value" style="color:{sev_color};">{sev}</div>
-                <div class="rc-kpi-sub">Status: {inc["diagnosis_status"].upper()}</div>
+                <div class="rc-kpi-value" style="color:{sev_color};">{html.escape(str(sev))}</div>
+                <div class="rc-kpi-sub">Status: {html.escape(str(inc["diagnosis_status"]).upper())}</div>
             </div>
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">Affected Service</div>
-                <div class="rc-kpi-value" style="font-size:1.0rem;">{inc["affected_service"]}</div>
-                <div class="rc-kpi-sub">{inc["affected_component"]}</div>
+                <div class="rc-kpi-value" style="font-size:1.0rem;">{html.escape(str(inc["affected_service"]))}</div>
+                <div class="rc-kpi-sub">{html.escape(str(inc["affected_component"]))}</div>
             </div>
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">Confidence Score</div>
-                <div class="rc-kpi-value" style="color:{conf_color};">{conf}/100</div>
-                <div class="rc-kpi-sub">Evidence-weighted</div>
+                <div class="rc-kpi-value" style="color:{conf_color};">{int(conf)}/100</div>
+                <div class="rc-kpi-sub">Mode: {html.escape(str(inc.get("reasoning_mode", "deterministic")))}</div>
             </div>
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">Telemetry Source</div>
-                <div class="rc-kpi-value" style="font-size:1.0rem;">{inc["data_source"]}</div>
+                <div class="rc-kpi-value" style="font-size:1.0rem;">{html.escape(str(inc["data_source"]))}</div>
                 <div class="rc-kpi-sub">READ-ONLY Verified</div>
             </div>
         </div>
@@ -123,7 +124,14 @@ def render_root_cause_analysis(theme_mode: Literal["light", "dark"] = "light") -
         st.markdown(f"**Detected Issue:** {inc['detected_abnormal_signal']}")
         st.markdown(f"**Probable Root Cause:** {inc['probable_root_cause']}")
         st.write(inc["detailed_explanation"])
-        st.caption(f"**Read-Only Verification:** {inc['read_only_verification_status']}")
+        if inc.get("recommendations"):
+            st.markdown("**Recommended Read-Only Next Steps:**")
+            for rec in inc["recommendations"]:
+                st.markdown(f"- {rec}")
+        st.caption(
+            f"**Read-Only Verification:** {inc['read_only_verification_status']} | "
+            f"**Reasoning Provider:** `{inc.get('llm_provider_used', 'deterministic')}`"
+        )
         st.markdown("</div>", unsafe_allow_html=True)
 
         # Anomaly Metrics Table
@@ -243,7 +251,7 @@ def render_root_cause_analysis(theme_mode: Literal["light", "dark"] = "light") -
         logs = inc.get("related_logs", [])
         if logs:
             lines = [
-                f"[{l['timestamp']}] [{l['data_source']}] [{l['level']}] {l['service']}: {l['message']}"
+                html.escape(f"[{l['timestamp']}] [{l['data_source']}] [{l['level']}] {l['service']}: {l['message']}")
                 for l in logs
             ]
             st.markdown(f'<div class="rc-log-box">{"<br>".join(lines)}</div>', unsafe_allow_html=True)

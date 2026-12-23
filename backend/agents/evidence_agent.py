@@ -103,6 +103,8 @@ class EvidenceConfidenceAgent:
             scenario=snapshot.scenario,
             investigation_status=investigation_status,
             diagnosis_status=diagnosis_status,
+            reasoning_mode=diagnosis.reasoning_mode,
+            llm_provider_used=diagnosis.llm_provider_used,
             detected_abnormal_signal=detected_signal_str,
             observed_metric=observed_metric_str,
             expected_baseline=expected_baseline_str,
@@ -110,6 +112,7 @@ class EvidenceConfidenceAgent:
             investigation_summary=findings.summary,
             probable_root_cause=diagnosis.probable_root_cause,
             detailed_explanation=f"{diagnosis.symptom_vs_cause} {diagnosis.detailed_explanation}".strip(),
+            recommendations=diagnosis.recommendations,
             supporting_evidence=assessment.supporting_evidence,
             correlated_events=[
                 f"[{ev.timestamp}] {ev.service} ({ev.event_type}): {ev.description}"

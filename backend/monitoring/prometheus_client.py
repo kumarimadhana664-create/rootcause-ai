@@ -146,17 +146,32 @@ class ReadOnlyPrometheusClient:
             service="prometheus-monitored",
             data_source=DataSourceType.REAL,
             scenario="live_prometheus",
-            cpu_usage=collected.get("cpu_usage", 0.0),
-            memory_usage=collected.get("memory_usage", 0.0),
-            disk_usage=collected.get("disk_usage", 0.0),
-            network_traffic_mbps=collected.get("network_traffic_mbps", 0.0),
-            network_latency_ms=collected.get("network_latency_ms", 0.0),
-            api_response_time_ms=collected.get("api_response_time_ms", 0.0),
-            http_error_rate_pct=collected.get("http_error_rate_pct", 0.0),
-            db_latency_ms=collected.get("db_latency_ms", 0.0),
-            db_connection_usage_pct=collected.get("db_connection_usage_pct", 0.0),
+            cpu_usage=collected.get("cpu_usage"),
+            memory_usage=collected.get("memory_usage"),
+            disk_usage=collected.get("disk_usage"),
+            network_traffic_mbps=collected.get("network_traffic_mbps"),
+            network_latency_ms=collected.get("network_latency_ms"),
+            api_response_time_ms=collected.get("api_response_time_ms"),
+            http_error_rate_pct=collected.get("http_error_rate_pct"),
+            db_latency_ms=collected.get("db_latency_ms"),
+            db_connection_usage_pct=collected.get("db_connection_usage_pct"),
             db_active_connections=None,
             db_max_connections=None,
+            unavailable_metrics=[
+                key
+                for key in (
+                    "cpu_usage",
+                    "memory_usage",
+                    "disk_usage",
+                    "network_traffic_mbps",
+                    "network_latency_ms",
+                    "api_response_time_ms",
+                    "http_error_rate_pct",
+                    "db_latency_ms",
+                    "db_connection_usage_pct",
+                )
+                if key not in collected
+            ],
         )
         return sample, f"Collected {len(collected)} REAL metrics via GET-only Prometheus API"
 

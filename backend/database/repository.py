@@ -10,7 +10,13 @@ from typing import Any
 
 from backend.config import settings_manager
 from backend.database.models import get_connection, init_database
-from backend.schemas import AgentExecutionRecord, DataSourceType, IncidentReport, MetricSample
+from backend.schemas import (
+    AgentExecutionRecord,
+    DataSourceType,
+    IncidentReport,
+    MetricSample,
+    utc_now_iso,
+)
 
 
 class IncidentRepository:
@@ -20,6 +26,7 @@ class IncidentRepository:
         self._explicit_path = str(db_path) if db_path else None
         self._init_lock = Lock()
         self._initialized_paths: set[str] = set()
+        self._metric_write_counter: int = 0
 
     @property
     def db_path(self) -> str:
@@ -43,10 +50,11 @@ class IncidentRepository:
                 """
                 INSERT OR REPLACE INTO incidents (
                     incident_id, incident_timestamp, severity, affected_service,
-                    affected_component, data_source, scenario, investigation_status,
-                    diagnosis_status, detected_abnormal_signal, probable_root_cause,
-                    confidence_score, report_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    affected_component, data_source, scenario, lifecycle_status,
+                    owner_id, resolved_at, resolution_notes,
+                    investigation_status, diagnosis_status, detected_abnormal_signal,
+                    probable_root_cause, confidence_score, report_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     report.incident_id,
@@ -56,6 +64,10 @@ class IncidentRepository:
                     report.affected_component,
                     report.data_source.value,
                     report.scenario,
+                    report.lifecycle_status,
+                    report.owner_id,
+                    report.resolved_at,
+                    report.resolution_notes,
                     report.investigation_status,
                     report.diagnosis_status,
                     report.detected_abnormal_signal,
@@ -65,13 +77,56 @@ class IncidentRepository:
                 ),
             )
 
-    def list_incidents(self, limit: int = 100) -> list[IncidentReport]:
+    def update_incident_lifecycle(
+        self,
+        incident_id: str,
+        lifecycle_status: str,
+        resolution_notes: str = "",
+        owner_id: str | None = None,
+    ) -> IncidentReport | None:
         path = self._ensure_initialized()
+        report = self.get_incident(incident_id)
+        if report is None:
+            return None
+        resolved_at = utc_now_iso() if lifecycle_status == "resolved" else None
+        updated = report.model_copy(
+            update={
+                "lifecycle_status": lifecycle_status,
+                "resolution_notes": resolution_notes or report.resolution_notes,
+                "resolved_at": resolved_at,
+                "owner_id": owner_id or report.owner_id,
+            }
+        )
+        self.save_incident(updated)
+        return updated
+
+    def list_incidents(
+        self,
+        limit: int = 100,
+        offset: int = 0,
+        severity: str | None = None,
+        lifecycle_status: str | None = None,
+        data_source: str | None = None,
+    ) -> list[IncidentReport]:
+        path = self._ensure_initialized()
+        clauses: list[str] = []
+        params: list[Any] = []
+        if severity:
+            clauses.append("severity = ?")
+            params.append(severity.upper())
+        if lifecycle_status:
+            clauses.append("lifecycle_status = ?")
+            params.append(lifecycle_status.lower())
+        if data_source:
+            clauses.append("data_source = ?")
+            params.append(data_source.upper())
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.extend([limit, offset])
         try:
             with get_connection(path) as conn:
                 rows = conn.execute(
-                    "SELECT report_json FROM incidents ORDER BY incident_timestamp DESC LIMIT ?",
-                    (limit,),
+                    f"SELECT report_json FROM incidents {where_sql} ORDER BY incident_timestamp DESC LIMIT ? OFFSET ?",
+                    tuple(params),
                 ).fetchall()
             return [IncidentReport.model_validate_json(row["report_json"]) for row in rows]
         except sqlite3.Error:
@@ -96,15 +151,15 @@ class IncidentRepository:
     ) -> None:
         path = self._ensure_initialized()
         with get_connection(path) as conn:
-            for item in executions:
-                conn.execute(
-                    """
-                    INSERT INTO agent_runs (
-                        run_id, incident_id, agent_name, current_task,
-                        execution_status, findings, execution_timestamp,
-                        duration_ms, output_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
+            conn.executemany(
+                """
+                INSERT INTO agent_runs (
+                    run_id, incident_id, agent_name, current_task,
+                    execution_status, findings, execution_timestamp,
+                    duration_ms, output_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
                     (
                         run_id,
                         incident_id,
@@ -115,8 +170,10 @@ class IncidentRepository:
                         item.execution_timestamp,
                         item.duration_ms,
                         json.dumps(item.output),
-                    ),
-                )
+                    )
+                    for item in executions
+                ],
+            )
 
     def list_agent_runs(self, limit: int = 50) -> list[dict[str, Any]]:
         path = self._ensure_initialized()
@@ -131,25 +188,26 @@ class IncidentRepository:
                 """,
                 (limit,),
             ).fetchall()
-        results: list[dict[str, Any]] = []
-        for row in rows:
-            results.append(
-                {
-                    "run_id": row["run_id"],
-                    "incident_id": row["incident_id"],
-                    "agent_name": row["agent_name"],
-                    "current_task": row["current_task"],
-                    "execution_status": row["execution_status"],
-                    "findings": row["findings"],
-                    "execution_timestamp": row["execution_timestamp"],
-                    "duration_ms": row["duration_ms"],
-                    "output": json.loads(row["output_json"]),
-                }
-            )
-        return results
+        return [
+            {
+                "run_id": row["run_id"],
+                "incident_id": row["incident_id"],
+                "agent_name": row["agent_name"],
+                "current_task": row["current_task"],
+                "execution_status": row["execution_status"],
+                "findings": row["findings"],
+                "execution_timestamp": row["execution_timestamp"],
+                "duration_ms": row["duration_ms"],
+                "output": json.loads(row["output_json"]),
+            }
+            for row in rows
+        ]
 
     def save_metric_snapshot(self, sample: MetricSample) -> None:
         path = self._ensure_initialized()
+        retention = settings_manager.get().metric_retention_rows
+        self._metric_write_counter += 1
+        should_prune = (self._metric_write_counter % 50) == 0
         with get_connection(path) as conn:
             conn.execute(
                 """
@@ -164,15 +222,16 @@ class IncidentRepository:
                     sample.model_dump_json(),
                 ),
             )
-            # Keep local table bounded to last 500 samples
-            conn.execute(
-                """
-                DELETE FROM metric_snapshots
-                WHERE id NOT IN (
-                    SELECT id FROM metric_snapshots ORDER BY id DESC LIMIT 500
+            if should_prune:
+                conn.execute(
+                    """
+                    DELETE FROM metric_snapshots
+                    WHERE id NOT IN (
+                        SELECT id FROM metric_snapshots ORDER BY id DESC LIMIT ?
+                    )
+                    """,
+                    (retention,),
                 )
-                """
-            )
 
     def list_metric_snapshots(
         self,
