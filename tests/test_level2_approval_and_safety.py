@@ -43,15 +43,21 @@ def test_level2_full_pipeline_stops_at_human_approval_gate() -> None:
     # Mandatory Human Approval Gate assertions
     assert pkg.approval_status == ApprovalStatus.PENDING_APPROVAL
     assert pkg.execution_status == "NOT_EXECUTED_HUMAN_APPROVAL_GATE_ACTIVE"
-    assert "HUMAN APPROVAL REQUIRED" in pkg.human_approval_banner
+    assert "human approval required" in pkg.human_approval_banner.lower()
+    assert "no infrastructure changes have been applied" in pkg.human_approval_banner.lower()
 
-    # Recommendations linked to evidence
+    # Recommendations linked to evidence & facts/hypotheses separated
     assert len(pkg.recommendations) >= 1
     assert any("connection pool" in r.title.lower() or "connection pool" in r.problem_addressed.lower() for r in pkg.recommendations)
     assert pkg.recommendations[0].supporting_evidence_refs
+    assert pkg.recommendations[0].verified_facts
+    assert pkg.recommendations[0].why_appropriate
 
-    # All 8 Risk dimensions populated
+    # Per-recommendation risk assessments populated (all 8 dimensions)
     ra = pkg.risk_assessment
+    assert len(ra.per_recommendation_risks) == len(pkg.recommendations)
+    assert ra.blast_radius
+    assert ra.mitigation_suggestions
     for dim in (
         ra.technical_risks,
         ra.security_risks,
@@ -65,11 +71,15 @@ def test_level2_full_pipeline_stops_at_human_approval_gate() -> None:
         assert dim.severity in {"LOW", "MEDIUM", "HIGH", "CRITICAL"}
         assert dim.reasoning.strip()
 
-    # Validation & Rollback plans complete
+    # Dynamic Validation & Rollback plans complete
     assert pkg.validation_plan.pre_remediation_baseline
+    assert pkg.validation_plan.expected_measurements
+    assert any(ts["data_source"] == "derived_from_incident_baseline" for ts in pkg.validation_plan.threshold_sources)
     assert len(pkg.validation_plan.validation_steps) >= 3
     assert len(pkg.validation_plan.success_criteria) >= 2
     assert len(pkg.validation_plan.failure_criteria) >= 2
+    assert pkg.rollback_plan.artifact_to_restore
+    assert pkg.rollback_plan.responsible_role
     assert len(pkg.rollback_plan.trigger_conditions) >= 2
     assert len(pkg.rollback_plan.rollback_steps) >= 3
     assert "not guaranteed" in pkg.rollback_plan.guarantee_disclaimer.lower()
@@ -179,3 +189,72 @@ def test_approval_state_transitions_rbac_audit_and_no_execution(monkeypatch: pyt
         assert "approval.package_generated" in events
         assert "approval.decision" in events
         assert "approval.package_pdf_exported" in events
+
+        # Invalid & duplicate state transitions MUST return 409 Conflict
+        dup = client.post(
+            f"/api/v1/approvals/{inc_id}/decision",
+            json={"decision": "Approved – Not Executed", "comments": "Duplicate"},
+            headers=admin_headers,
+        )
+        assert dup.status_code == 409
+
+        contradictory = client.post(
+            f"/api/v1/approvals/{inc_id}/decision",
+            json={"decision": "Rejected", "comments": "Contradictory transition"},
+            headers=admin_headers,
+        )
+        assert contradictory.status_code == 409
+
+
+def test_concurrent_approval_decisions_and_insufficient_evidence_guard() -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from backend.approval.approval_service import approval_service
+    from backend.schemas import DataSourceType, IncidentReport, Severity, utc_now_iso
+
+    # 1. Insufficient evidence must trigger manual investigation + uncertain risk + estimated thresholds
+    weak_report = IncidentReport(
+        incident_id="INC-WEAK01",
+        incident_timestamp=utc_now_iso(),
+        severity=Severity.LOW,
+        affected_service="checkout-api",
+        affected_component="unknown",
+        data_source=DataSourceType.REAL,
+        diagnosis_status="inconclusive",
+        detected_abnormal_signal="None",
+        observed_metric="No abnormal metrics",
+        expected_baseline="Within nominal baseline",
+        anomalies=[],
+        investigation_summary="Insufficient logs and metrics.",
+        probable_root_cause="Insufficient abnormal signals to determine a root cause",
+        detailed_explanation="Missing telemetry.",
+        confidence_score=20,
+        confidence_explanation="Heuristic score 20/100.",
+    )
+    weak_pkg = approval_service.build_package(weak_report, persist=False)
+    assert weak_pkg.recommendations[0].requires_manual_investigation is True
+    assert weak_pkg.risk_assessment.uncertain is True
+    assert weak_pkg.validation_plan.has_estimated_thresholds is True
+
+    # 2. Concurrent approval decision race: only 1 succeeds (200), the other gets 409
+    with TestClient(app) as client:
+        _, admin_headers = _register_and_login(client, "conc_l2@rootcause.local", "Conc Admin")
+        for _ in range(3):
+            run_resp = client.post(
+                "/api/v1/workflows/run",
+                json={"scenario": "db_connection_exhaustion"},
+                headers=admin_headers,
+            )
+        inc_id = run_resp.json()["incident"]["incident_id"]
+
+        def _decide(idx: int) -> int:
+            r = client.post(
+                f"/api/v1/approvals/{inc_id}/decision",
+                json={"decision": "Approved – Not Executed", "comments": f"Thread {idx}"},
+                headers=admin_headers,
+            )
+            return r.status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            codes = sorted(pool.map(_decide, range(2)))
+        assert codes == [200, 409]
+

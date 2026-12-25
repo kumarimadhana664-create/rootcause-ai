@@ -27,6 +27,7 @@ from frontend.pages.performance import render_performance
 from frontend.pages.profile_settings import render_profile_settings
 from frontend.pages.remediation_recommendations import render_remediation_recommendations
 from frontend.pages.reports import render_reports
+from frontend.pages.risk_assessment import render_risk_assessment
 from frontend.pages.root_cause_analysis import render_root_cause_analysis
 from frontend.pages.settings_page import render_settings
 from frontend.pages.system_health import render_system_health
@@ -62,6 +63,7 @@ PAGES = [
     "Incident Investigation",
     "AI Root-Cause Analysis",
     "Remediation Recommendations",
+    "Risk Assessment",
     "Validation & Rollback",
     "Approval Centre",
     "System Health",
@@ -161,6 +163,8 @@ elif page == "AI Root-Cause Analysis":
     render_root_cause_analysis(theme_mode)
 elif page == "Remediation Recommendations":
     render_remediation_recommendations(theme_mode)
+elif page == "Risk Assessment":
+    render_risk_assessment(theme_mode)
 elif page == "Validation & Rollback":
     render_validation_rollback(theme_mode)
 elif page == "Approval Centre":

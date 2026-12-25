@@ -268,8 +268,9 @@ def generate_approval_package_pdf(package: ApprovalPackage) -> bytes:
             title_style,
         ),
         Paragraph(
-            f"<b>GATE STATUS:</b> {escape(package.human_approval_banner)} | "
-            f"<b>Execution:</b> {escape(package.execution_status)}",
+            f"<b>NO REMEDIATION EXECUTED:</b> {escape(package.human_approval_banner)} | "
+            f"<b>Execution Status:</b> {escape(package.execution_status)} | "
+            f"<b>Generated:</b> {escape(package.updated_at[:19])} UTC",
             banner_style,
         ),
     ]
@@ -324,6 +325,8 @@ def generate_approval_package_pdf(package: ApprovalPackage) -> bytes:
     _add_sec("8. Recommended Remediation Actions", rec_lines)
     ra = package.risk_assessment
     _add_sec("9–11. Risk Assessment, Business & Technical Impact", [
+        f"Overall Risk: {ra.overall_risk_level} | Blast Radius: {ra.blast_radius}"
+        + (f" | UNCERTAIN: {ra.uncertainty_reason}" if ra.uncertain else ""),
         f"Technical ({ra.technical_risks.severity}): {ra.technical_risks.reasoning}",
         f"Security ({ra.security_risks.severity}): {ra.security_risks.reasoning}",
         f"Availability ({ra.availability_risks.severity}): {ra.availability_risks.reasoning}",
@@ -331,10 +334,13 @@ def generate_approval_package_pdf(package: ApprovalPackage) -> bytes:
         f"Performance ({ra.performance_impact.severity}): {ra.performance_impact.reasoning}",
         f"Downtime ({ra.downtime_possibility.severity}): {ra.downtime_possibility.reasoning}",
         f"Business Impact ({ra.business_impact.severity}): {package.business_impact_summary}",
+        *[f"Mitigation: {m}" for m in ra.mitigation_suggestions],
     ])
     vp = package.validation_plan
-    _add_sec("12–13. Validation Approach & Success Criteria", [
+    _add_sec("12–13. Dynamic Validation Approach & Success Criteria", [
         f"Baseline: {vp.pre_remediation_baseline}",
+        f"Expected Measurements: {vp.expected_measurements}",
+        *[f"Threshold Source ({ts.get('metric')}): {ts.get('data_source')}" for ts in vp.threshold_sources],
         *vp.validation_steps,
         *[f"Success Criterion: {c}" for c in vp.success_criteria],
         *[f"Failure Criterion: {c}" for c in vp.failure_criteria],
@@ -342,6 +348,8 @@ def generate_approval_package_pdf(package: ApprovalPackage) -> bytes:
     ])
     rp = package.rollback_plan
     _add_sec("14–15. Rollback Plan & Dependencies", [
+        f"Artifact to Restore: {rp.artifact_to_restore}",
+        f"Responsible Role: {rp.responsible_role}",
         *[f"Trigger: {t}" for t in rp.trigger_conditions],
         *rp.rollback_steps,
         f"Expected Recovery Time: {rp.expected_recovery_time}",

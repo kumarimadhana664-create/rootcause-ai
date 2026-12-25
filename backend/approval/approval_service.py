@@ -1,6 +1,6 @@
 """Level 02 Human Approval Gate Service.
 
-Enforces the mandatory human-in-the-loop stop gate:
+Enforces the mandatory human-in-the-loop stop gate and strict state transitions:
 Incident -> Root Cause -> Recommendations -> Risk -> Validation -> Rollback -> Approval Package -> STOP.
 Even after 'Approved – Not Executed' is recorded, zero infrastructure changes are executed.
 """
@@ -11,6 +11,8 @@ import uuid
 
 from fastapi import HTTPException, status
 
+from backend.config import settings_manager
+from backend.database.models import get_immediate_connection, init_database
 from backend.database.repository import repository
 from backend.remediation.recommendation_engine import recommendation_engine
 from backend.remediation.risk_engine import risk_engine
@@ -27,8 +29,28 @@ from backend.security.audit import audit_logger
 from backend.security.auth import AuthenticatedUser, ROLE_PERMISSIONS
 
 
+ALLOWED_TRANSITIONS: dict[ApprovalStatus, frozenset[ApprovalStatus]] = {
+    ApprovalStatus.PENDING_APPROVAL: frozenset(
+        {
+            ApprovalStatus.APPROVED_NOT_EXECUTED,
+            ApprovalStatus.REJECTED,
+            ApprovalStatus.CHANGES_REQUESTED,
+        }
+    ),
+    # Terminal/reviewed states for a given version cannot silently transition without regenerating a new version
+    ApprovalStatus.APPROVED_NOT_EXECUTED: frozenset(),
+    ApprovalStatus.REJECTED: frozenset(),
+    ApprovalStatus.CHANGES_REQUESTED: frozenset(),
+}
+
+PERMANENT_GATE_NOTICE = (
+    "Human approval required. This platform does not execute remediation. "
+    "No infrastructure changes have been applied."
+)
+
+
 class ApprovalService:
-    """Builds approval packages and records human approval decisions without ever executing changes."""
+    """Builds approval packages and enforces atomic, non-executing human approval state transitions."""
 
     def build_package(
         self,
@@ -95,7 +117,7 @@ class ApprovalService:
                 "Human approval required; zero automated remediation executed."
             ),
             execution_status="NOT_EXECUTED_HUMAN_APPROVAL_GATE_ACTIVE",
-            human_approval_banner="HUMAN APPROVAL REQUIRED – NO CHANGES HAVE BEEN APPLIED.",
+            human_approval_banner=PERMANENT_GATE_NOTICE,
         )
 
         if persist:
@@ -140,13 +162,6 @@ class ApprovalService:
                 detail="Only Engineer or Admin roles may submit approval decisions.",
             )
 
-        package = repository.get_approval_package(incident_id)
-        if package is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Approval package for incident '{incident_id}' not found.",
-            )
-
         new_status = ApprovalStatus(decision)
         if new_status in {ApprovalStatus.REJECTED, ApprovalStatus.CHANGES_REQUESTED} and not comments.strip():
             raise HTTPException(
@@ -154,40 +169,114 @@ class ApprovalService:
                 detail="Comments are required when rejecting or requesting changes.",
             )
 
-        now_iso = utc_now_iso()
-        record = ApprovalDecisionRecord(
-            decision_id=f"DEC-{uuid.uuid4().hex[:8].upper()}",
-            recommendation_version=package.recommendation_version,
-            previous_status=package.approval_status,
-            new_status=new_status,
-            approver_id=approver.user_id,
-            approver_name=approver.full_name,
-            approver_role=approver.role.value,
-            comments=comments.strip(),
-            timestamp=now_iso,
-        )
-        updated_history = list(package.decision_history) + [record]
-        banner = (
-            "APPROVED – NOT EXECUTED (Human decision recorded; apply manually outside RootCause AI)."
-            if new_status == ApprovalStatus.APPROVED_NOT_EXECUTED
-            else "HUMAN APPROVAL REQUIRED – NO CHANGES HAVE BEEN APPLIED."
-        )
-        updated_package = package.model_copy(
-            update={
-                "approval_status": new_status,
-                "updated_at": now_iso,
-                "decision_history": updated_history,
-                "execution_status": "NOT_EXECUTED_HUMAN_APPROVAL_GATE_ACTIVE",
-                "human_approval_banner": banner,
-                "audit_trail_summary": (
-                    f"Latest decision: {new_status.value} by {approver.full_name} ({approver.role.value}) "
-                    f"at {now_iso} on v{package.recommendation_version}. No execution performed."
-                ),
-            }
-        )
+        db_path = settings_manager.get().database_path
+        init_database(db_path)
 
-        repository.save_approval_package(updated_package)
-        repository.save_approval_decision(updated_package.package_id, incident_id, record)
+        conflict_detail: str | None = None
+        not_found = False
+        updated_package: ApprovalPackage | None = None
+        record: ApprovalDecisionRecord | None = None
+
+        # Atomic BEGIN IMMEDIATE transaction prevents concurrent/duplicate decision races
+        with get_immediate_connection(db_path) as conn:
+            row = conn.execute(
+                "SELECT package_json FROM approval_packages WHERE incident_id = ?",
+                (incident_id,),
+            ).fetchone()
+            if not row:
+                not_found = True
+            else:
+                package = ApprovalPackage.model_validate_json(row["package_json"])
+                allowed = ALLOWED_TRANSITIONS.get(package.approval_status, frozenset())
+                if new_status not in allowed:
+                    conflict_detail = (
+                        f"Invalid state transition: '{package.approval_status.value}' cannot transition to "
+                        f"'{new_status.value}' on v{package.recommendation_version}. "
+                        "Regenerate the recommendation package for a new version before re-reviewing."
+                    )
+                else:
+                    now_iso = utc_now_iso()
+                    record = ApprovalDecisionRecord(
+                        decision_id=f"DEC-{uuid.uuid4().hex[:8].upper()}",
+                        recommendation_version=package.recommendation_version,
+                        previous_status=package.approval_status,
+                        new_status=new_status,
+                        approver_id=approver.user_id,
+                        approver_name=approver.full_name,
+                        approver_role=approver.role.value,
+                        comments=comments.strip(),
+                        timestamp=now_iso,
+                    )
+                    updated_history = list(package.decision_history) + [record]
+                    updated_package = package.model_copy(
+                        update={
+                            "approval_status": new_status,
+                            "updated_at": now_iso,
+                            "decision_history": updated_history,
+                            "execution_status": "NOT_EXECUTED_HUMAN_APPROVAL_GATE_ACTIVE",
+                            "human_approval_banner": PERMANENT_GATE_NOTICE,
+                            "audit_trail_summary": (
+                                f"Latest decision: {new_status.value} by {approver.full_name} ({approver.role.value}) "
+                                f"at {now_iso} on v{package.recommendation_version}. No execution performed."
+                            ),
+                        }
+                    )
+                    conn.execute(
+                        """
+                        UPDATE approval_packages
+                        SET approval_status = ?, package_json = ?, updated_at = ?
+                        WHERE incident_id = ?
+                        """,
+                        (
+                            updated_package.approval_status.value,
+                            updated_package.model_dump_json(),
+                            now_iso,
+                            incident_id,
+                        ),
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO approval_decisions (
+                            decision_id, package_id, incident_id, recommendation_version,
+                            previous_status, new_status, approver_id, approver_name,
+                            approver_role, comments, decided_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            record.decision_id,
+                            updated_package.package_id,
+                            incident_id,
+                            record.recommendation_version,
+                            record.previous_status.value,
+                            record.new_status.value,
+                            record.approver_id,
+                            record.approver_name,
+                            record.approver_role,
+                            record.comments,
+                            record.timestamp,
+                        ),
+                    )
+
+        if not_found:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Approval package for incident '{incident_id}' not found.",
+            )
+        if conflict_detail is not None:
+            audit_logger.log(
+                event_type="approval.transition_blocked",
+                action="invalid_state_transition",
+                status="denied",
+                actor_id=approver.user_id,
+                actor_email=approver.email,
+                actor_role=approver.role.value,
+                resource=f"approval:{incident_id}",
+                ip_address=ip_address,
+                details={"detail": conflict_detail},
+            )
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=conflict_detail)
+
+        assert updated_package is not None and record is not None
         audit_logger.log(
             event_type="approval.decision",
             action=f"decision:{new_status.value}",
@@ -199,7 +288,7 @@ class ApprovalService:
             details={
                 "incident_id": incident_id,
                 "decision_id": record.decision_id,
-                "version": package.recommendation_version,
+                "version": updated_package.recommendation_version,
                 "new_status": new_status.value,
                 "execution_status": updated_package.execution_status,
             },

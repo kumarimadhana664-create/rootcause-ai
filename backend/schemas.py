@@ -315,14 +315,21 @@ class RemediationRecommendation(BaseModel):
     problem_addressed: str
     proposed_action: str
     technical_explanation: str
+    why_appropriate: str = ""
     expected_outcome: str
     required_resources: list[str] = Field(default_factory=list)
+    dependencies: list[str] = Field(default_factory=list)
     risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] = "MEDIUM"
     potential_side_effects: list[str] = Field(default_factory=list)
     business_impact: str
     operational_impact: str
     preconditions: list[str] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list)
     supporting_evidence_refs: list[str] = Field(default_factory=list)
+    verified_facts: list[str] = Field(default_factory=list)
+    ai_hypotheses: list[str] = Field(default_factory=list)
+    requires_manual_investigation: bool = False
+    confidence_score: int = Field(default=0, ge=0, le=100)
     reasoning_mode: Literal["deterministic", "llm_assisted"] = "deterministic"
     llm_provider_used: str = "deterministic"
 
@@ -333,8 +340,14 @@ class RiskDimension(BaseModel):
     reasoning: str
 
 
-class RiskAssessment(BaseModel):
+class RecommendationRiskAssessment(BaseModel):
+    recommendation_id: str
+    recommendation_title: str
     overall_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    uncertain: bool = False
+    uncertainty_reason: str = ""
+    blast_radius: str = ""
+    mitigation_suggestions: list[str] = Field(default_factory=list)
     technical_risks: RiskDimension
     security_risks: RiskDimension
     availability_risks: RiskDimension
@@ -345,25 +358,48 @@ class RiskAssessment(BaseModel):
     dependencies_and_prerequisites: RiskDimension
 
 
+class RiskAssessment(BaseModel):
+    overall_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    uncertain: bool = False
+    uncertainty_reason: str = ""
+    blast_radius: str = ""
+    mitigation_suggestions: list[str] = Field(default_factory=list)
+    technical_risks: RiskDimension
+    security_risks: RiskDimension
+    availability_risks: RiskDimension
+    data_integrity_risks: RiskDimension
+    performance_impact: RiskDimension
+    downtime_possibility: RiskDimension
+    business_impact: RiskDimension
+    dependencies_and_prerequisites: RiskDimension
+    per_recommendation_risks: list[RecommendationRiskAssessment] = Field(default_factory=list)
+
+
 class ValidationPlan(BaseModel):
     pre_remediation_baseline: dict[str, Any] = Field(default_factory=dict)
+    expected_measurements: dict[str, Any] = Field(default_factory=dict)
     expected_results: list[str] = Field(default_factory=list)
     validation_steps: list[str] = Field(default_factory=list)
     metrics_to_monitor: list[str] = Field(default_factory=list)
     success_criteria: list[str] = Field(default_factory=list)
     failure_criteria: list[str] = Field(default_factory=list)
+    threshold_sources: list[dict[str, str]] = Field(default_factory=list)
+    has_estimated_thresholds: bool = False
     post_remediation_verification: list[str] = Field(default_factory=list)
     observation_period: str = "15–30 minutes post-change continuous observation"
 
 
 class RollbackPlan(BaseModel):
     trigger_conditions: list[str] = Field(default_factory=list)
+    artifact_to_restore: str = "Verify active release/config SHA before applying change"
     rollback_steps: list[str] = Field(default_factory=list)
     recovery_prerequisites: list[str] = Field(default_factory=list)
     backup_requirements: list[str] = Field(default_factory=list)
-    expected_recovery_time: str = "5–15 minutes"
+    responsible_role: str = "On-Call SRE & Service Owner"
+    expected_recovery_time: str = "5–15 minutes (estimate)"
     rollback_validation: list[str] = Field(default_factory=list)
     rollback_risks: list[str] = Field(default_factory=list)
+    manual_recovery_requirements: list[str] = Field(default_factory=list)
     guarantee_disclaimer: str = (
         "Rollback is NOT guaranteed; state changes, in-flight transactions, or external dependencies "
         "may require manual verification during recovery."

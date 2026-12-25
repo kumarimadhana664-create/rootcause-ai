@@ -63,7 +63,11 @@ def render_remediation_recommendations(theme_mode: Literal["light", "dark"] = "d
         st.markdown(f"**Problem Addressed:** {rec['problem_addressed']}")
         st.markdown(f"**Proposed Corrective Action:** {rec['proposed_action']}")
         st.markdown(f"**Technical Explanation:** {rec['technical_explanation']}")
+        if rec.get("why_appropriate"):
+            st.markdown(f"**Why Appropriate:** {rec['why_appropriate']}")
         st.markdown(f"**Expected Outcome:** {rec['expected_outcome']}")
+        if rec.get("requires_manual_investigation"):
+            st.warning("Manual investigation required — available evidence is insufficient for automated configuration recommendations.")
 
         c1, c2 = st.columns(2)
         with c1:
@@ -80,7 +84,18 @@ def render_remediation_recommendations(theme_mode: Literal["light", "dark"] = "d
             for pre in rec.get("preconditions", []):
                 st.markdown(f"- {pre}")
 
-        with st.expander("Linked Supporting Evidence"):
+        with st.expander("Verified Facts, AI Hypotheses & Assumptions"):
+            st.markdown("**Verified Facts:**")
+            for f in rec.get("verified_facts", []):
+                st.markdown(f"- {f}")
+            st.markdown("**AI Hypotheses (Unverified):**")
+            for h in rec.get("ai_hypotheses", []):
+                st.markdown(f"- {h}")
+            if rec.get("assumptions"):
+                st.markdown("**Assumptions:**")
+                for a in rec["assumptions"]:
+                    st.markdown(f"- {a}")
+            st.markdown("**Linked Supporting Evidence:**")
             for ref in rec.get("supporting_evidence_refs", []):
                 st.markdown(f"- {ref}")
         st.markdown("</div>", unsafe_allow_html=True)

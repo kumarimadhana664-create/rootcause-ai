@@ -63,7 +63,8 @@ def render_approval_centre(theme_mode: Literal["light", "dark"] = "dark") -> Non
 
     # Highly visible mandatory human approval gate banner
     st.error(
-        f"**{pkg.get('human_approval_banner', 'HUMAN APPROVAL REQUIRED – NO CHANGES HAVE BEEN APPLIED.')}** "
+        "**Human approval required. This platform does not execute remediation. "
+        "No infrastructure changes have been applied.** "
         f"(`{pkg.get('execution_status', 'NOT_EXECUTED_HUMAN_APPROVAL_GATE_ACTIVE')}`)"
     )
 

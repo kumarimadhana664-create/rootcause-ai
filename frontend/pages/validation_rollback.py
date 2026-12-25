@@ -49,6 +49,18 @@ def render_validation_rollback(theme_mode: Literal["light", "dark"] = "dark") ->
         st.markdown("**Pre-Remediation Baseline:**")
         st.json(vp.get("pre_remediation_baseline", {}))
 
+        if vp.get("expected_measurements"):
+            st.markdown("**Expected Measurements:**")
+            st.json(vp["expected_measurements"])
+
+        if vp.get("has_estimated_thresholds"):
+            st.warning("Some thresholds are proposed estimates requiring human review due to missing baseline history.")
+
+        if vp.get("threshold_sources"):
+            st.markdown("**Threshold Data Sources:**")
+            for ts in vp["threshold_sources"]:
+                st.caption(f"• `{ts['metric']}`: success `{ts['success_threshold']}`, failure `{ts['failure_threshold']}` (source: `{ts['data_source']}`)")
+
         st.markdown("**Validation Steps:**")
         for step in vp.get("validation_steps", []):
             st.markdown(f"- {step}")
@@ -74,6 +86,8 @@ def render_validation_rollback(theme_mode: Literal["light", "dark"] = "dark") ->
     with col_r:
         st.markdown('<div class="rc-panel"><div class="rc-panel-title">Rollback Plan</div>', unsafe_allow_html=True)
         st.warning(rp.get("guarantee_disclaimer", "Rollback is NOT guaranteed."))
+        st.markdown(f"**Artifact / Config to Restore:** `{rp.get('artifact_to_restore', 'Verify before change')}`")
+        st.markdown(f"**Responsible Role:** `{rp.get('responsible_role', 'On-Call SRE')}`")
 
         st.markdown("**Trigger Conditions:**")
         for tc in rp.get("trigger_conditions", []):
