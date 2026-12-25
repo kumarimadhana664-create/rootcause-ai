@@ -17,6 +17,7 @@ from frontend.api_client import api_client
 from frontend.pages.admin_panel import render_admin_dashboard, render_audit_logs
 from frontend.pages.ai_agents import render_ai_agents
 from frontend.pages.anomaly_detection import render_anomaly_detection
+from frontend.pages.approval_centre import render_approval_centre
 from frontend.pages.auth_page import render_auth_page
 from frontend.pages.evidence_explorer import render_evidence_explorer
 from frontend.pages.incidents import render_incidents
@@ -24,10 +25,12 @@ from frontend.pages.live_monitoring import render_live_monitoring
 from frontend.pages.overview import render_overview
 from frontend.pages.performance import render_performance
 from frontend.pages.profile_settings import render_profile_settings
+from frontend.pages.remediation_recommendations import render_remediation_recommendations
 from frontend.pages.reports import render_reports
 from frontend.pages.root_cause_analysis import render_root_cause_analysis
 from frontend.pages.settings_page import render_settings
 from frontend.pages.system_health import render_system_health
+from frontend.pages.validation_rollback import render_validation_rollback
 from frontend.styles.theme import inject_enterprise_css
 
 
@@ -56,11 +59,14 @@ if not auth_user:
 role = str(auth_user.get("role", "viewer")).lower()
 PAGES = [
     "Main Dashboard",
+    "Incident Investigation",
+    "AI Root-Cause Analysis",
+    "Remediation Recommendations",
+    "Validation & Rollback",
+    "Approval Centre",
     "System Health",
     "Live Metrics",
     "Anomaly Detection",
-    "AI Root-Cause Analysis",
-    "Incident Investigation",
     "Evidence Explorer",
     "AI Agent Activity",
     "Reports & Exports",
@@ -68,9 +74,9 @@ PAGES = [
     "User Profile & Settings",
 ]
 if role in {"admin", "engineer"}:
-    PAGES.append("System Settings")
+    PAGES.extend(["Audit Trail", "System Settings"])
 if role == "admin":
-    PAGES.extend(["Admin Dashboard", "Security & Audit Logs"])
+    PAGES.append("Admin Dashboard")
 
 if "nav_page" not in st.session_state or st.session_state["nav_page"] not in PAGES:
     st.session_state["nav_page"] = "Main Dashboard"
@@ -153,6 +159,12 @@ elif page == "Anomaly Detection":
     render_anomaly_detection(theme_mode)
 elif page == "AI Root-Cause Analysis":
     render_root_cause_analysis(theme_mode)
+elif page == "Remediation Recommendations":
+    render_remediation_recommendations(theme_mode)
+elif page == "Validation & Rollback":
+    render_validation_rollback(theme_mode)
+elif page == "Approval Centre":
+    render_approval_centre(theme_mode)
 elif page == "Incident Investigation":
     render_incidents(theme_mode)
 elif page == "Evidence Explorer":
@@ -169,5 +181,5 @@ elif page == "System Settings":
     render_settings(theme_mode)
 elif page == "Admin Dashboard":
     render_admin_dashboard(theme_mode)
-elif page == "Security & Audit Logs":
+elif page == "Audit Trail":
     render_audit_logs(theme_mode)

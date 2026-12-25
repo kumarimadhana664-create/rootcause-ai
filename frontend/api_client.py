@@ -7,11 +7,16 @@ from typing import Any
 
 import httpx
 
+from backend.approval.approval_service import approval_service
 from backend.config import settings_manager
 from backend.database.repository import repository
 from backend.monitoring.prometheus_client import prometheus_client
 from backend.monitoring.simulator import SCENARIO_DESCRIPTIONS, SERVICE_DEPENDENCIES, simulator
-from backend.reports.report_generator import generate_incident_pdf, generate_incidents_csv
+from backend.reports.report_generator import (
+    generate_approval_package_pdf,
+    generate_incident_pdf,
+    generate_incidents_csv,
+)
 from backend.schemas import DataSourceType, SettingsUpdateRequest
 from backend.security.audit import audit_logger
 from backend.security.auth import UserRole, auth_service
@@ -189,6 +194,9 @@ class BackendClient:
         resolved_count = sum(1 for i in incidents if i.lifecycle_status == "resolved")
         critical_count = sum(1 for i in incidents if i.severity.value == "CRITICAL")
         high_count = sum(1 for i in incidents if i.severity.value == "HIGH")
+        packages = repository.list_approval_packages(limit=200)
+        pending_approvals = sum(1 for p in packages if p.approval_status.value == "Pending Approval")
+        approved_recommendations = sum(1 for p in packages if p.approval_status.value == "Approved – Not Executed")
         overall = (
             "CRITICAL"
             if (critical_count > 0 and active_count > 0) or any(s.status == "critical" for s in service_health)
@@ -202,6 +210,8 @@ class BackendClient:
             "active_incidents": active_count,
             "resolved_incidents": resolved_count,
             "critical_incidents": critical_count,
+            "pending_approvals": pending_approvals,
+            "approved_recommendations": approved_recommendations,
             "total_anomalies_detected": sum(len(i.anomalies) for i in incidents),
             "monitored_services": list(SERVICE_DEPENDENCIES.keys()),
             "service_health": [s.model_dump() for s in service_health],
@@ -401,6 +411,71 @@ class BackendClient:
         if data is not None:
             return data
         return audit_logger.list_logs(limit=limit, event_type=event_type)
+
+    # ------------------------------------------------------------------
+    # Level 02: Approval Packages & Human Approval Gate
+    # ------------------------------------------------------------------
+
+    def list_approvals(self, approval_status: str | None = None) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {"limit": 100}
+        if approval_status:
+            params["approval_status"] = approval_status
+        data = self._get_json("/api/v1/approvals", params=params)
+        if data is not None:
+            return data
+        return [p.model_dump() for p in repository.list_approval_packages(limit=100, approval_status=approval_status)]
+
+    def get_approval_package(self, incident_id: str) -> dict[str, Any] | None:
+        data = self._get_json(f"/api/v1/approvals/{incident_id}")
+        if data is not None:
+            return data
+        pkg = repository.get_approval_package(incident_id)
+        return pkg.model_dump() if pkg else None
+
+    def generate_approval_package(self, incident_id: str) -> dict[str, Any] | None:
+        data = self._post_json(f"/api/v1/approvals/{incident_id}/generate", {})
+        if data is not None:
+            return data
+        report = repository.get_incident(incident_id)
+        if report is None:
+            return None
+        return approval_service.build_package(report, persist=True).model_dump()
+
+    def submit_approval_decision(
+        self, incident_id: str, decision: str, comments: str = ""
+    ) -> tuple[bool, Any]:
+        ok, resp = self._request(
+            "POST",
+            f"/api/v1/approvals/{incident_id}/decision",
+            json_body={"decision": decision, "comments": comments},
+        )
+        if self.api_connected and resp is not None:
+            if ok:
+                return True, resp.json()
+            try:
+                return False, resp.json().get("detail", "Approval decision failed.")
+            except Exception:
+                return False, "Approval decision failed."
+        try:
+            actor = auth_service.verify_access_token(self.access_token or "")
+            if actor is None:
+                return False, "Session expired. Please sign in again."
+            pkg = approval_service.record_decision(
+                incident_id=incident_id,
+                decision=decision,
+                approver=actor,
+                comments=comments,
+            )
+            return True, pkg.model_dump()
+        except Exception as exc:
+            return False, str(getattr(exc, "detail", exc))
+
+    def get_approval_package_pdf_bytes(self, incident_id: str) -> bytes | None:
+        ok, resp = self._request("GET", f"/api/v1/approvals/{incident_id}/package.pdf", timeout=10.0)
+        if ok and resp is not None:
+            return resp.content
+        pkg = repository.get_approval_package(incident_id)
+        return generate_approval_package_pdf(pkg) if pkg else None
 
 
 api_client = BackendClient()

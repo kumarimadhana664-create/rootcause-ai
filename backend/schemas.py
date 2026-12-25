@@ -245,6 +245,7 @@ class WorkflowRunResponse(BaseModel):
     snapshot: MonitoringSnapshot | None = None
     anomalies: list[AnomalyRecord] = Field(default_factory=list)
     incident: IncidentReport | None = None
+    approval_package: ApprovalPackage | None = None
     agent_executions: list[AgentExecutionRecord] = Field(default_factory=list)
     workflow_duration_ms: float = 0.0
     message: str = ""
@@ -292,3 +293,127 @@ class AdminUpdateUserRequest(BaseModel):
 class IncidentLifecycleUpdateRequest(BaseModel):
     lifecycle_status: Literal["active", "investigating", "resolved"]
     resolution_notes: str = Field(default="", max_length=1000)
+
+
+# ---------------------------------------------------------------------------
+# Level 02 Schemas: Remediation, Risk, Validation, Rollback & Approval Gate
+# ---------------------------------------------------------------------------
+
+
+class ApprovalStatus(str, Enum):
+    PENDING_APPROVAL = "Pending Approval"
+    APPROVED_NOT_EXECUTED = "Approved – Not Executed"
+    REJECTED = "Rejected"
+    CHANGES_REQUESTED = "Changes Requested"
+
+
+class RemediationRecommendation(BaseModel):
+    recommendation_id: str
+    version: int = 1
+    priority: Literal["P0", "P1", "P2"] = "P1"
+    title: str
+    problem_addressed: str
+    proposed_action: str
+    technical_explanation: str
+    expected_outcome: str
+    required_resources: list[str] = Field(default_factory=list)
+    risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] = "MEDIUM"
+    potential_side_effects: list[str] = Field(default_factory=list)
+    business_impact: str
+    operational_impact: str
+    preconditions: list[str] = Field(default_factory=list)
+    supporting_evidence_refs: list[str] = Field(default_factory=list)
+    reasoning_mode: Literal["deterministic", "llm_assisted"] = "deterministic"
+    llm_provider_used: str = "deterministic"
+
+
+class RiskDimension(BaseModel):
+    category: str
+    severity: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    reasoning: str
+
+
+class RiskAssessment(BaseModel):
+    overall_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    technical_risks: RiskDimension
+    security_risks: RiskDimension
+    availability_risks: RiskDimension
+    data_integrity_risks: RiskDimension
+    performance_impact: RiskDimension
+    downtime_possibility: RiskDimension
+    business_impact: RiskDimension
+    dependencies_and_prerequisites: RiskDimension
+
+
+class ValidationPlan(BaseModel):
+    pre_remediation_baseline: dict[str, Any] = Field(default_factory=dict)
+    expected_results: list[str] = Field(default_factory=list)
+    validation_steps: list[str] = Field(default_factory=list)
+    metrics_to_monitor: list[str] = Field(default_factory=list)
+    success_criteria: list[str] = Field(default_factory=list)
+    failure_criteria: list[str] = Field(default_factory=list)
+    post_remediation_verification: list[str] = Field(default_factory=list)
+    observation_period: str = "15–30 minutes post-change continuous observation"
+
+
+class RollbackPlan(BaseModel):
+    trigger_conditions: list[str] = Field(default_factory=list)
+    rollback_steps: list[str] = Field(default_factory=list)
+    recovery_prerequisites: list[str] = Field(default_factory=list)
+    backup_requirements: list[str] = Field(default_factory=list)
+    expected_recovery_time: str = "5–15 minutes"
+    rollback_validation: list[str] = Field(default_factory=list)
+    rollback_risks: list[str] = Field(default_factory=list)
+    guarantee_disclaimer: str = (
+        "Rollback is NOT guaranteed; state changes, in-flight transactions, or external dependencies "
+        "may require manual verification during recovery."
+    )
+
+
+class ApprovalDecisionRecord(BaseModel):
+    decision_id: str
+    recommendation_version: int
+    previous_status: ApprovalStatus
+    new_status: ApprovalStatus
+    approver_id: str
+    approver_name: str
+    approver_role: str
+    comments: str = ""
+    timestamp: str = Field(default_factory=utc_now_iso)
+    execution_blocked_notice: str = "NO_EXECUTION: Approval records decision only; zero changes applied."
+
+
+class ApprovalPackage(BaseModel):
+    package_id: str
+    incident_id: str
+    created_at: str = Field(default_factory=utc_now_iso)
+    updated_at: str = Field(default_factory=utc_now_iso)
+    data_source: DataSourceType = DataSourceType.SIMULATED
+    incident_summary: str
+    detection_info: dict[str, Any] = Field(default_factory=dict)
+    affected_services: list[str] = Field(default_factory=list)
+    root_cause_diagnosis: str
+    supporting_evidence: list[str] = Field(default_factory=list)
+    confidence_score: int = Field(ge=0, le=100)
+    confidence_explanation: str
+    recommendations: list[RemediationRecommendation] = Field(default_factory=list)
+    risk_assessment: RiskAssessment
+    business_impact_summary: str
+    technical_impact_summary: str
+    validation_plan: ValidationPlan
+    rollback_plan: RollbackPlan
+    dependencies: list[str] = Field(default_factory=list)
+    approval_status: ApprovalStatus = ApprovalStatus.PENDING_APPROVAL
+    recommendation_version: int = 1
+    decision_history: list[ApprovalDecisionRecord] = Field(default_factory=list)
+    audit_trail_summary: str = ""
+    execution_status: Literal["NOT_EXECUTED_HUMAN_APPROVAL_GATE_ACTIVE"] = (
+        "NOT_EXECUTED_HUMAN_APPROVAL_GATE_ACTIVE"
+    )
+    human_approval_banner: str = "HUMAN APPROVAL REQUIRED – NO CHANGES HAVE BEEN APPLIED."
+
+
+class ApprovalDecisionRequest(BaseModel):
+    decision: Literal["Approved – Not Executed", "Rejected", "Changes Requested"]
+    comments: str = Field(default="", max_length=1500)
+

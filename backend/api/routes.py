@@ -6,14 +6,21 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from backend.approval.approval_service import approval_service
 from backend.config import settings_manager
 from backend.database.models import check_database_ready
 from backend.database.repository import repository
 from backend.monitoring.prometheus_client import prometheus_client
 from backend.monitoring.simulator import SCENARIO_DESCRIPTIONS, SERVICE_DEPENDENCIES, simulator
-from backend.reports.report_generator import generate_incident_pdf, generate_incidents_csv
+from backend.reports.report_generator import (
+    generate_approval_package_pdf,
+    generate_incident_pdf,
+    generate_incidents_csv,
+)
 from backend.schemas import (
     AdminUpdateUserRequest,
+    ApprovalDecisionRequest,
+    ApprovalPackage,
     ChangePasswordRequest,
     DataSourceType,
     IncidentLifecycleUpdateRequest,
@@ -250,6 +257,9 @@ def get_overview(
     critical_count = sum(1 for inc in incidents if inc.severity.value == "CRITICAL")
     high_count = sum(1 for inc in incidents if inc.severity.value == "HIGH")
     total_anomalies = sum(len(inc.anomalies) for inc in incidents)
+    packages = repository.list_approval_packages(limit=200)
+    pending_approvals = sum(1 for p in packages if p.approval_status.value == "Pending Approval")
+    approved_recommendations = sum(1 for p in packages if p.approval_status.value == "Approved – Not Executed")
 
     if critical_count > 0 and active_count > 0 or any(s.status == "critical" for s in service_health):
         overall_health = "CRITICAL"
@@ -264,6 +274,8 @@ def get_overview(
         "active_incidents": active_count,
         "resolved_incidents": resolved_count,
         "critical_incidents": critical_count,
+        "pending_approvals": pending_approvals,
+        "approved_recommendations": approved_recommendations,
         "total_anomalies_detected": total_anomalies,
         "monitored_services": monitored_services,
         "service_health": [s.model_dump() for s in service_health],
@@ -607,6 +619,90 @@ def admin_update_user(
 def get_audit_logs(
     limit: int = Query(default=100, ge=1, le=500),
     event_type: str | None = Query(default=None),
-    _admin: AuthenticatedUser = Depends(require_permission("audit:read")),
+    _user: AuthenticatedUser = Depends(require_permission("audit:read")),
 ) -> list[dict]:
     return audit_logger.list_logs(limit=limit, event_type=event_type)
+
+
+# ---------------------------------------------------------------------------
+# Level 02: Remediation Approval Packages & Human Approval Gate
+# ---------------------------------------------------------------------------
+
+
+@router.get("/approvals", response_model=list[ApprovalPackage])
+def list_approval_packages(
+    limit: int = Query(default=100, ge=1, le=500),
+    approval_status: str | None = Query(default=None),
+    _user: AuthenticatedUser = Depends(require_permission("approvals:read")),
+) -> list[ApprovalPackage]:
+    return repository.list_approval_packages(limit=limit, approval_status=approval_status)
+
+
+@router.get("/approvals/{incident_id}", response_model=ApprovalPackage)
+def get_approval_package(
+    incident_id: str,
+    _user: AuthenticatedUser = Depends(require_permission("approvals:read")),
+) -> ApprovalPackage:
+    pkg = repository.get_approval_package(incident_id)
+    if pkg is None:
+        raise HTTPException(status_code=404, detail=f"Approval package for '{incident_id}' not found")
+    return pkg
+
+
+@router.post("/approvals/{incident_id}/generate", response_model=ApprovalPackage)
+def generate_approval_package(
+    incident_id: str,
+    request: Request,
+    user: AuthenticatedUser = Depends(require_permission("workflows:run")),
+) -> ApprovalPackage:
+    report = repository.get_incident(incident_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail=f"Incident '{incident_id}' not found")
+    return approval_service.build_package(
+        report,
+        persist=True,
+        actor_email=user.email,
+        ip_address=request.client.host if request.client else "",
+    )
+
+
+@router.post("/approvals/{incident_id}/decision", response_model=ApprovalPackage)
+def submit_approval_decision(
+    incident_id: str,
+    body: ApprovalDecisionRequest,
+    request: Request,
+    user: AuthenticatedUser = Depends(require_permission("approvals:decide")),
+) -> ApprovalPackage:
+    return approval_service.record_decision(
+        incident_id=incident_id,
+        decision=body.decision,
+        approver=user,
+        comments=body.comments,
+        ip_address=request.client.host if request.client else "",
+    )
+
+
+@router.get("/approvals/{incident_id}/package.pdf")
+def download_approval_package_pdf(
+    incident_id: str,
+    request: Request,
+    user: AuthenticatedUser = Depends(require_permission("reports:export")),
+) -> Response:
+    pkg = repository.get_approval_package(incident_id)
+    if pkg is None:
+        raise HTTPException(status_code=404, detail=f"Approval package for '{incident_id}' not found")
+    pdf_bytes = generate_approval_package_pdf(pkg)
+    audit_logger.log(
+        event_type="approval.package_pdf_exported",
+        action="download_approval_package_pdf",
+        actor_id=user.user_id,
+        actor_email=user.email,
+        actor_role=user.role.value,
+        resource=f"approval:{pkg.package_id}",
+        ip_address=request.client.host if request.client else "",
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{incident_id}_approval_package.pdf"'},
+    )

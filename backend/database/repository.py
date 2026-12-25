@@ -12,6 +12,8 @@ from backend.config import settings_manager
 from backend.database.models import get_connection, init_database
 from backend.schemas import (
     AgentExecutionRecord,
+    ApprovalDecisionRecord,
+    ApprovalPackage,
     DataSourceType,
     IncidentReport,
     MetricSample,
@@ -257,6 +259,95 @@ class IncidentRepository:
         samples = [MetricSample.model_validate_json(row["payload_json"]) for row in rows]
         samples.reverse()
         return samples
+
+    # ------------------------------------------------------------------
+    # Level 02: Approval Packages & Human Decision History
+    # ------------------------------------------------------------------
+
+    def save_approval_package(self, package: ApprovalPackage) -> None:
+        path = self._ensure_initialized()
+        with get_connection(path) as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO approval_packages (
+                    package_id, incident_id, approval_status, recommendation_version,
+                    data_source, package_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    package.package_id,
+                    package.incident_id,
+                    package.approval_status.value,
+                    package.recommendation_version,
+                    package.data_source.value,
+                    package.model_dump_json(),
+                    package.created_at,
+                    package.updated_at,
+                ),
+            )
+
+    def get_approval_package(self, incident_id: str) -> ApprovalPackage | None:
+        path = self._ensure_initialized()
+        with get_connection(path) as conn:
+            row = conn.execute(
+                "SELECT package_json FROM approval_packages WHERE incident_id = ?",
+                (incident_id,),
+            ).fetchone()
+        if not row:
+            return None
+        return ApprovalPackage.model_validate_json(row["package_json"])
+
+    def list_approval_packages(
+        self,
+        limit: int = 100,
+        approval_status: str | None = None,
+    ) -> list[ApprovalPackage]:
+        path = self._ensure_initialized()
+        try:
+            with get_connection(path) as conn:
+                if approval_status:
+                    rows = conn.execute(
+                        """
+                        SELECT package_json FROM approval_packages
+                        WHERE approval_status = ?
+                        ORDER BY updated_at DESC LIMIT ?
+                        """,
+                        (approval_status, limit),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT package_json FROM approval_packages ORDER BY updated_at DESC LIMIT ?",
+                        (limit,),
+                    ).fetchall()
+            return [ApprovalPackage.model_validate_json(r["package_json"]) for r in rows]
+        except sqlite3.Error:
+            return []
+
+    def save_approval_decision(self, package_id: str, incident_id: str, decision: ApprovalDecisionRecord) -> None:
+        path = self._ensure_initialized()
+        with get_connection(path) as conn:
+            conn.execute(
+                """
+                INSERT INTO approval_decisions (
+                    decision_id, package_id, incident_id, recommendation_version,
+                    previous_status, new_status, approver_id, approver_name,
+                    approver_role, comments, decided_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    decision.decision_id,
+                    package_id,
+                    incident_id,
+                    decision.recommendation_version,
+                    decision.previous_status.value,
+                    decision.new_status.value,
+                    decision.approver_id,
+                    decision.approver_name,
+                    decision.approver_role,
+                    decision.comments,
+                    decision.timestamp,
+                ),
+            )
 
 
 repository = IncidentRepository()

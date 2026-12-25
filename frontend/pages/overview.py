@@ -52,12 +52,14 @@ def render_overview(theme_mode: Literal["light", "dark"] = "dark") -> None:
     active_inc = overview.get("active_incidents", 0)
     resolved_inc = overview.get("resolved_incidents", 0)
     crit_inc = overview.get("critical_incidents", 0)
+    pending_app = overview.get("pending_approvals", 0)
+    approved_rec = overview.get("approved_recommendations", 0)
     uptime_s = perf.get("uptime_seconds", 0.0)
     ai_status = "DIAGNOSED" if latest_inc else "STANDBY"
     db_conn = latest_metrics.get("db_connection_usage_pct")
     db_health_label = "CRITICAL" if (db_conn is not None and db_conn >= 90) else ("DEGRADED" if (db_conn is not None and db_conn >= 75) else ("HEALTHY" if db_conn is not None else "N/A"))
 
-    # Row 1 KPIs: Incident posture
+    # Row 1 KPIs: Incident & Approval posture
     st.markdown(
         f"""
         <div class="rc-kpi-strip">
@@ -67,24 +69,24 @@ def render_overview(theme_mode: Literal["light", "dark"] = "dark") -> None:
                 <div class="rc-kpi-sub">Uptime: {uptime_s:.0f}s (runtime)</div>
             </div>
             <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">Total Incidents</div>
-                <div class="rc-kpi-value">{total_inc}</div>
+                <div class="rc-kpi-label">Total / Active</div>
+                <div class="rc-kpi-value">{total_inc} / {active_inc}</div>
+                <div class="rc-kpi-sub">Resolved: {resolved_inc}</div>
+            </div>
+            <div class="rc-kpi-cell">
+                <div class="rc-kpi-label">Critical Incidents</div>
+                <div class="rc-kpi-value" style="color:{t['danger'] if crit_inc else t['text']};">{crit_inc}</div>
                 <div class="rc-kpi-sub">Anomalies: {overview.get("total_anomalies_detected", 0)}</div>
             </div>
             <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">Active / Resolved</div>
-                <div class="rc-kpi-value">{active_inc} / {resolved_inc}</div>
-                <div class="rc-kpi-sub">Tracked lifecycle state</div>
+                <div class="rc-kpi-label">Pending Approvals</div>
+                <div class="rc-kpi-value" style="color:{t['warning'] if pending_app else t['text']};">{pending_app}</div>
+                <div class="rc-kpi-sub">Human gate active</div>
             </div>
             <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">Critical Alerts</div>
-                <div class="rc-kpi-value" style="color:{t['danger'] if crit_inc else t['text']};">{crit_inc}</div>
-                <div class="rc-kpi-sub">Severity = CRITICAL</div>
-            </div>
-            <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">AI Diagnosis Status</div>
-                <div class="rc-kpi-value" style="font-size:1.05rem;">{ai_status}</div>
-                <div class="rc-kpi-sub">Source: {html.escape(data_source)}</div>
+                <div class="rc-kpi-label">Approved (Not Exec.)</div>
+                <div class="rc-kpi-value">{approved_rec}</div>
+                <div class="rc-kpi-sub">AI: {ai_status} ({html.escape(data_source)})</div>
             </div>
         </div>
         """,

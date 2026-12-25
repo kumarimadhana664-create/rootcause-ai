@@ -60,15 +60,15 @@ def render_admin_dashboard(theme_mode: Literal["light", "dark"] = "dark") -> Non
 
 def render_audit_logs(theme_mode: Literal["light", "dark"] = "dark") -> None:
     user = st.session_state.get("auth_user") or {}
-    if user.get("role") != "admin":
-        st.error("Access Denied — Administrator role is required to view security audit logs.")
+    if user.get("role") not in {"admin", "engineer"}:
+        st.error("Access Denied — Engineer or Administrator role is required to view the audit trail.")
         return
 
     st.markdown(
         """
         <div class="rc-page-header">
-            <h1 class="rc-page-title">Security & Audit Logs</h1>
-            <span class="rc-page-sub">Immutable record of authentication, RBAC denials, configuration changes, and exports</span>
+            <h1 class="rc-page-title">Audit Trail</h1>
+            <span class="rc-page-sub">Immutable record of incidents, diagnoses, approval packages, human decisions, and security events</span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -78,6 +78,11 @@ def render_audit_logs(theme_mode: Literal["light", "dark"] = "dark") -> None:
         "Filter Event Type",
         options=[
             "ALL",
+            "approval.package_generated",
+            "approval.decision",
+            "approval.package_pdf_exported",
+            "workflow.run",
+            "incident.lifecycle_updated",
             "auth.register",
             "auth.login",
             "auth.login_failed",
@@ -87,8 +92,6 @@ def render_audit_logs(theme_mode: Literal["light", "dark"] = "dark") -> None:
             "rbac.denied",
             "rbac.user_updated",
             "settings.updated",
-            "workflow.run",
-            "incident.lifecycle_updated",
             "report.export_pdf",
             "report.export_csv",
         ],

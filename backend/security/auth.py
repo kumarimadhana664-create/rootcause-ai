@@ -32,6 +32,8 @@ ROLE_PERMISSIONS: dict[UserRole, frozenset[str]] = {
             "incidents:read",
             "incidents:write",
             "workflows:run",
+            "approvals:read",
+            "approvals:decide",
             "reports:export",
             "settings:read",
             "settings:write",
@@ -47,8 +49,11 @@ ROLE_PERMISSIONS: dict[UserRole, frozenset[str]] = {
             "incidents:read",
             "incidents:write",
             "workflows:run",
+            "approvals:read",
+            "approvals:decide",
             "reports:export",
             "settings:read",
+            "audit:read",
         }
     ),
     UserRole.VIEWER: frozenset(
@@ -56,6 +61,7 @@ ROLE_PERMISSIONS: dict[UserRole, frozenset[str]] = {
             "dashboard:read",
             "metrics:read",
             "incidents:read",
+            "approvals:read",
             "reports:export",
         }
     ),

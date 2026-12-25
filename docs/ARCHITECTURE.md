@@ -26,13 +26,24 @@ ROOTCAUSE AI is a strictly **READ-ONLY** autonomous multi-agent AIOps platform b
                             |
                             v
                 (5) Evidence & Confidence Agent (Agent 5)
-                    [0-100 Explainable Scoring + Epistemic Tags]
+                    [0-100 Heuristic Score + Epistemic Tags]
                             |
                             v
-                [Local SQLite Incident Repository]
+                [Level 02: Remediation, Risk (8-dim),
+                 Validation & Rollback Planning Engines]
                             |
                             v
-            [FastAPI REST API + Streamlit Dashboard + PDF/CSV]
+                [Approval Package Generator + PDF]
+                            |
+                            v
+                === MANDATORY HUMAN APPROVAL GATE ===
+                    (STOP — Zero Execution)
+                            |
+                            v
+                [Local SQLite WAL Repository (Schema v4)]
+                            |
+                            v
+            [FastAPI REST API (RBAC) + Streamlit Console + PDF/CSV]
 ```
 
 ## 2. Read-Only Security Boundary

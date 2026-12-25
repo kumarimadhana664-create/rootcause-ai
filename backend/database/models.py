@@ -16,7 +16,7 @@ from threading import Lock
 from typing import Iterator
 
 
-CURRENT_SCHEMA_VERSION = 3
+CURRENT_SCHEMA_VERSION = 4
 _DB_INIT_LOCK = Lock()
 _INITIALIZED_DBS: set[str] = set()
 
@@ -145,6 +145,36 @@ CREATE TABLE IF NOT EXISTS performance_samples (
 );
 
 CREATE INDEX IF NOT EXISTS idx_perf_samples_kind_ts ON performance_samples(metric_kind, recorded_at DESC);
+
+CREATE TABLE IF NOT EXISTS approval_packages (
+    package_id TEXT PRIMARY KEY,
+    incident_id TEXT UNIQUE NOT NULL,
+    approval_status TEXT NOT NULL,
+    recommendation_version INTEGER NOT NULL DEFAULT 1,
+    data_source TEXT NOT NULL,
+    package_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS approval_decisions (
+    decision_id TEXT PRIMARY KEY,
+    package_id TEXT NOT NULL,
+    incident_id TEXT NOT NULL,
+    recommendation_version INTEGER NOT NULL,
+    previous_status TEXT NOT NULL,
+    new_status TEXT NOT NULL,
+    approver_id TEXT NOT NULL,
+    approver_name TEXT NOT NULL,
+    approver_role TEXT NOT NULL,
+    comments TEXT NOT NULL DEFAULT '',
+    decided_at TEXT NOT NULL,
+    FOREIGN KEY (package_id) REFERENCES approval_packages(package_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_approval_packages_status ON approval_packages(approval_status);
+CREATE INDEX IF NOT EXISTS idx_approval_packages_incident ON approval_packages(incident_id);
+CREATE INDEX IF NOT EXISTS idx_approval_decisions_incident ON approval_decisions(incident_id, decided_at DESC);
 """
 
 

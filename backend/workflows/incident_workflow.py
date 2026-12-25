@@ -17,11 +17,13 @@ from backend.agents.evidence_agent import evidence_agent
 from backend.agents.investigation_agent import investigation_agent
 from backend.agents.monitoring_agent import monitoring_agent
 from backend.agents.root_cause_agent import root_cause_agent
+from backend.approval.approval_service import approval_service
 from backend.config import settings_manager
 from backend.database.repository import repository
 from backend.schemas import (
     AgentExecutionRecord,
     AnomalyRecord,
+    ApprovalPackage,
     ConfidenceAssessment,
     IncidentReport,
     InvestigationFindings,
@@ -50,6 +52,7 @@ class IncidentGraphState(TypedDict, total=False):
     diagnosis: RootCauseDiagnosis
     assessment: ConfidenceAssessment
     report: IncidentReport | None
+    approval_package: ApprovalPackage | None
     agent_executions: list[AgentExecutionRecord]
     status: str
     message: str
@@ -342,6 +345,15 @@ def _node_evidence(state: IncidentGraphState) -> dict[str, Any]:
         }
 
 
+def _node_approval_package(state: IncidentGraphState) -> dict[str, Any]:
+    """Level 02: Generate recommendations, risk, validation, rollback & stop at Human Approval Gate."""
+    report = state.get("report")
+    if report is None:
+        return {"approval_package": None}
+    package = approval_service.build_package(report, persist=state.get("persist", True))
+    return {"approval_package": package}
+
+
 def _node_persist(state: IncidentGraphState) -> dict[str, Any]:
     if not state.get("persist", True):
         return {}
@@ -372,6 +384,7 @@ def build_incident_graph():
     graph.add_node("investigate", _node_investigate)
     graph.add_node("diagnose", _node_diagnose)
     graph.add_node("validate_evidence", _node_evidence)
+    graph.add_node("generate_approval_package", _node_approval_package)
     graph.add_node("persist", _node_persist)
 
     graph.set_entry_point("monitor")
@@ -388,7 +401,8 @@ def build_incident_graph():
     graph.add_edge("no_anomaly", "persist")
     graph.add_edge("investigate", "diagnose")
     graph.add_edge("diagnose", "validate_evidence")
-    graph.add_edge("validate_evidence", "persist")
+    graph.add_edge("validate_evidence", "generate_approval_package")
+    graph.add_edge("generate_approval_package", "persist")
     graph.add_edge("persist", END)
 
     return graph.compile()
@@ -448,6 +462,7 @@ def run_incident_workflow(
         snapshot=final_state.get("snapshot"),
         anomalies=final_state.get("anomalies", []),
         incident=report,
+        approval_package=final_state.get("approval_package"),
         agent_executions=executions,
         workflow_duration_ms=total_ms,
         message=final_state.get("message", ""),
