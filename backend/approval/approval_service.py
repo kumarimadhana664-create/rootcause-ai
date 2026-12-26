@@ -67,13 +67,17 @@ class ApprovalService:
         prior_history = list(existing.decision_history) if existing else []
         package_id = existing.package_id if existing else f"PKG-{uuid.uuid4().hex[:8].upper()}"
 
+        cfg = settings_manager.get()
+        eff_slos = cfg.service_slos if service_slos is None else service_slos
+        eff_ranges = cfg.target_ranges if target_ranges is None else target_ranges
+
         recommendations = recommendation_engine.generate(report, version=version)
         risk_assessment = risk_engine.assess(report, recommendations)
         validation_plan = validation_engine.build(
             report,
             recommendations,
-            service_slos=service_slos,
-            target_ranges=target_ranges,
+            service_slos=eff_slos,
+            target_ranges=eff_ranges,
         )
         per_rec_rollbacks = rollback_engine.build_all(report, recommendations)
         rollback_plan = per_rec_rollbacks[0] if per_rec_rollbacks else rollback_engine.build(report, recommendations)

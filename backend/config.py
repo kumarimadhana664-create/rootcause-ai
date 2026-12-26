@@ -75,6 +75,10 @@ class AppSettings(BaseSettings):
 
     anomaly_sensitivity: Literal["low", "medium", "high"] = "medium"
 
+    # Optional explicit validation thresholds (empty by default; never invented)
+    service_slos: dict[str, float] = Field(default_factory=dict)
+    target_ranges: dict[str, tuple[float, float]] = Field(default_factory=dict)
+
     llm_provider: Literal["deterministic", "ollama", "openai", "gemini", "anthropic"] = "deterministic"
     llm_model: str = "llama3.1"
     llm_api_key: str = ""

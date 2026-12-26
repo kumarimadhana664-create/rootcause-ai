@@ -45,6 +45,8 @@ class IncidentGraphState(TypedDict, total=False):
     logs_override: list[LogEntry] | None
     events_override: list[SystemEvent] | None
     persist: bool
+    service_slos: dict[str, float] | None
+    target_ranges: dict[str, tuple[float, float]] | None
     snapshot: MonitoringSnapshot
     anomalies: list[AnomalyRecord]
     incident_id: str | None
@@ -350,7 +352,15 @@ def _node_approval_package(state: IncidentGraphState) -> dict[str, Any]:
     report = state.get("report")
     if report is None:
         return {"approval_package": None}
-    package = approval_service.build_package(report, persist=state.get("persist", True))
+    cfg = settings_manager.get()
+    eff_slos = cfg.service_slos if state.get("service_slos") is None else state.get("service_slos")
+    eff_ranges = cfg.target_ranges if state.get("target_ranges") is None else state.get("target_ranges")
+    package = approval_service.build_package(
+        report,
+        persist=state.get("persist", True),
+        service_slos=eff_slos,
+        target_ranges=eff_ranges,
+    )
     return {"approval_package": package}
 
 
@@ -418,6 +428,8 @@ def run_incident_workflow(
     logs_override: list[LogEntry] | None = None,
     events_override: list[SystemEvent] | None = None,
     persist: bool = True,
+    service_slos: dict[str, float] | None = None,
+    target_ranges: dict[str, tuple[float, float]] | None = None,
 ) -> WorkflowRunResponse:
     """Execute one full multi-agent monitoring & diagnosis cycle via LangGraph."""
     import time
@@ -432,6 +444,8 @@ def run_incident_workflow(
         "logs_override": logs_override,
         "events_override": events_override,
         "persist": persist,
+        "service_slos": service_slos,
+        "target_ranges": target_ranges,
         "agent_executions": [],
     }
     final_state = compiled_incident_workflow.invoke(initial_state)

@@ -26,6 +26,8 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             "auth_rate_limit_per_minute": 20,
             "monitoring_mode": "simulated",
             "anomaly_sensitivity": "medium",
+            "service_slos": {},
+            "target_ranges": {},
             "llm_provider": "deterministic",
             "llm_api_key": "",
         }

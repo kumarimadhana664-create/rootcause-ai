@@ -258,6 +258,8 @@ class SettingsUpdateRequest(BaseModel):
     prometheus_url: str | None = None
     prometheus_timeout_seconds: float | None = Field(default=None, ge=0.5, le=30.0)
     anomaly_sensitivity: Literal["low", "medium", "high"] | None = None
+    service_slos: dict[str, float] | None = None
+    target_ranges: dict[str, tuple[float, float]] | None = None
     llm_provider: Literal["deterministic", "ollama", "openai", "gemini", "anthropic"] | None = None
     llm_model: str | None = Field(default=None, max_length=120)
     llm_api_key: str | None = None
