@@ -68,7 +68,20 @@ class ApprovalService:
         recommendations = recommendation_engine.generate(report, version=version)
         risk_assessment = risk_engine.assess(report, recommendations)
         validation_plan = validation_engine.build(report, recommendations)
-        rollback_plan = rollback_engine.build(report, recommendations)
+        per_rec_rollbacks = rollback_engine.build_all(report, recommendations)
+        rollback_plan = per_rec_rollbacks[0] if per_rec_rollbacks else rollback_engine.build(report, recommendations)
+
+        blocked_recs = [r for r in recommendations if r.approval_blocked]
+        pkg_approval_blocked = bool(blocked_recs) or bool(report.conflicting_signals)
+        if blocked_recs:
+            block_reason = " | ".join(dict.fromkeys(r.blocked_reason for r in blocked_recs if r.blocked_reason))
+        elif report.conflicting_signals:
+            block_reason = (
+                f"Unresolved conflicting evidence ({len(report.conflicting_signals)} signal(s)): "
+                + "; ".join(report.conflicting_signals[:2])
+            )
+        else:
+            block_reason = ""
 
         affected_services = [
             s.strip() for s in report.affected_service.replace("->", "/").split("/") if s.strip()
@@ -108,8 +121,11 @@ class ApprovalService:
             technical_impact_summary=risk_assessment.technical_risks.reasoning,
             validation_plan=validation_plan,
             rollback_plan=rollback_plan,
+            per_recommendation_rollbacks=per_rec_rollbacks,
             dependencies=dependencies,
             approval_status=ApprovalStatus.PENDING_APPROVAL,
+            approval_blocked=pkg_approval_blocked,
+            approval_block_reason=block_reason,
             recommendation_version=version,
             decision_history=prior_history,
             audit_trail_summary=(
@@ -188,7 +204,21 @@ class ApprovalService:
             else:
                 package = ApprovalPackage.model_validate_json(row["package_json"])
                 allowed = ALLOWED_TRANSITIONS.get(package.approval_status, frozenset())
-                if new_status not in allowed:
+                # Server-side safety guard: NEVER allow approval when unresolved evidence conflicts block remediation
+                is_evidence_blocked = package.approval_blocked or any(
+                    r.approval_blocked for r in package.recommendations
+                )
+                if new_status == ApprovalStatus.APPROVED_NOT_EXECUTED and is_evidence_blocked:
+                    reason = package.approval_block_reason or next(
+                        (r.blocked_reason for r in package.recommendations if r.blocked_reason),
+                        "Unresolved contradictory or insufficient evidence requires manual investigation.",
+                    )
+                    conflict_detail = (
+                        f"Approval blocked by server-side evidence safety policy: {reason} "
+                        "Use 'Changes Requested' or 'Rejected' with review comments, then resolve "
+                        "evidence conflicts before regenerating the package."
+                    )
+                elif new_status not in allowed:
                     conflict_detail = (
                         f"Invalid state transition: '{package.approval_status.value}' cannot transition to "
                         f"'{new_status.value}' on v{package.recommendation_version}. "

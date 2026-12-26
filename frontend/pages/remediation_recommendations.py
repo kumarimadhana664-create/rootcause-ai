@@ -92,7 +92,12 @@ def render_remediation_recommendations(theme_mode: Literal["light", "dark"] = "d
         st.markdown(f"**Expected Business Impact:** {rec.get('business_impact', 'N/A')}")
         st.markdown(f"**Operational Impact:** {rec.get('operational_impact', 'N/A')}")
 
-        if rec.get("requires_manual_investigation"):
+        if rec.get("approval_blocked"):
+            st.error(
+                f"**APPROVAL BLOCKED (Unresolved Evidence Issue):** "
+                f"{rec.get('blocked_reason') or 'Actionable remediation is blocked pending manual investigation.'}"
+            )
+        elif rec.get("requires_manual_investigation"):
             st.warning("Manual investigation required — available evidence is insufficient for automated configuration recommendations.")
 
         c1, c2 = st.columns(2)

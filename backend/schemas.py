@@ -329,6 +329,8 @@ class RemediationRecommendation(BaseModel):
     verified_facts: list[str] = Field(default_factory=list)
     ai_hypotheses: list[str] = Field(default_factory=list)
     requires_manual_investigation: bool = False
+    approval_blocked: bool = False
+    blocked_reason: str = ""
     confidence_score: int = Field(default=0, ge=0, le=100)
     reasoning_mode: Literal["deterministic", "llm_assisted"] = "deterministic"
     llm_provider_used: str = "deterministic"
@@ -394,6 +396,7 @@ class ValidationPlan(BaseModel):
 
 
 class RollbackPlan(BaseModel):
+    recommendation_id: str = ""
     rollback_applicable: bool = True
     rollback_type: str = "configuration_change"
     applicability_reason: str = ""
@@ -445,8 +448,11 @@ class ApprovalPackage(BaseModel):
     technical_impact_summary: str
     validation_plan: ValidationPlan
     rollback_plan: RollbackPlan
+    per_recommendation_rollbacks: list[RollbackPlan] = Field(default_factory=list)
     dependencies: list[str] = Field(default_factory=list)
     approval_status: ApprovalStatus = ApprovalStatus.PENDING_APPROVAL
+    approval_blocked: bool = False
+    approval_block_reason: str = ""
     recommendation_version: int = 1
     decision_history: list[ApprovalDecisionRecord] = Field(default_factory=list)
     audit_trail_summary: str = ""

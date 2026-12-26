@@ -359,3 +359,134 @@ def test_rollback_engine_recommendation_specific_types() -> None:
     assert rb_scl.rollback_type == "infrastructure_scaling"
     assert rb_scl.rollback_applicable is True
     assert classify_rollback_type(rec_scl) == "infrastructure_scaling"
+
+
+# ---------------------------------------------------------------------------
+# Phase 2–5 Strict Engineering Guarantee Tests
+# ---------------------------------------------------------------------------
+
+
+def test_contradictory_evidence_blocks_actionable_recommendations_and_approval() -> None:
+    from fastapi import HTTPException
+    from backend.approval.approval_service import approval_service
+    from backend.security.auth import UserRole, auth_service
+
+    report = _make_report(
+        conflicting_signals=["DB pool reported 96% while DB server reports 12 active connections"],
+    )
+    pkg = approval_service.build_package(report, persist=True)
+    assert len(pkg.recommendations) == 1
+    rec = pkg.recommendations[0]
+    assert rec.requires_manual_investigation is True
+    assert rec.approval_blocked is True
+    assert "do not modify" in rec.proposed_action.lower()
+    assert pkg.approval_blocked is True
+    assert "conflicting evidence" in pkg.approval_block_reason.lower()
+
+    # Admin MUST be blocked server-side from approving this conflicted package (409)
+    admin = auth_service.register_user(
+        email="block_admin@rootcause.local",
+        password="RootCause#2026!",
+        full_name="Block Admin",
+        role=UserRole.ADMIN,
+        allow_admin_role=True,
+    )
+    with pytest.raises(HTTPException) as exc_info:
+        approval_service.record_decision(
+            incident_id=report.incident_id,
+            decision="Approved – Not Executed",
+            approver=admin,
+            comments="Trying to bypass conflict block",
+        )
+    assert exc_info.value.status_code == 409
+    assert "evidence safety policy" in exc_info.value.detail.lower()
+
+    # Changes Requested IS allowed so reviewers can document resolution steps
+    chg_pkg = approval_service.record_decision(
+        incident_id=report.incident_id,
+        decision="Changes Requested",
+        approver=admin,
+        comments="Resolve conflicting DB connection metrics first.",
+    )
+    assert chg_pkg.approval_status.value == "Changes Requested"
+
+
+def test_unknown_metric_direction_never_defaults_to_lower_is_better() -> None:
+    assert classify_metric_direction("custom_biz_metric_xyz") == "unknown"
+    assert classify_metric_direction("") == "unknown"
+    spec = compute_metric_threshold("custom_biz_metric_xyz", observed=42.0, baseline=10.0, unit="units")
+    assert spec["direction"] == "unknown"
+    assert spec["is_estimated"] is True
+    assert spec["data_source"] == "unknown_metric_requires_manual_validation"
+    assert evaluate_validation_result(5.0, spec) == "INDETERMINATE"
+    assert evaluate_validation_result(100.0, spec) == "INDETERMINATE"
+
+
+def test_strict_slo_and_target_range_validation() -> None:
+    # Negative SLO rejected
+    neg_slo = compute_metric_threshold("api_response_time_ms", observed=500.0, baseline=100.0, unit="ms", slo_target=-10.0)
+    assert neg_slo["data_source"] == "invalid_slo_rejected"
+    assert neg_slo["validation_error"]
+    assert evaluate_validation_result(50.0, neg_slo) == "INDETERMINATE"
+
+    # Percentage SLO > 100 rejected
+    pct_slo = compute_metric_threshold("cpu_usage", observed=90.0, baseline=30.0, unit="%", slo_target=150.0)
+    assert pct_slo["data_source"] == "invalid_slo_rejected"
+    assert evaluate_validation_result(40.0, pct_slo) == "INDETERMINATE"
+
+    # Invalid target range (low >= high) rejected
+    bad_range = compute_metric_threshold(
+        "cpu_usage", observed=85.0, baseline=30.0, unit="%", target_range=(70.0, 40.0)
+    )
+    assert bad_range["data_source"] == "invalid_target_range_rejected"
+    assert evaluate_validation_result(50.0, bad_range) == "INDETERMINATE"
+
+    equal_range = compute_metric_threshold(
+        "cpu_usage", observed=85.0, baseline=30.0, unit="%", target_range=(50.0, 50.0)
+    )
+    assert equal_range["data_source"] == "invalid_target_range_rejected"
+
+
+def test_individual_rollback_assessment_per_recommendation() -> None:
+    report = _make_report(service="checkout-api")
+    rec_db = RemediationRecommendation(
+        recommendation_id="REC-A",
+        title="Tune connection pool ceiling",
+        problem_addressed="Pool saturation",
+        proposed_action="Adjust database connection pool max size",
+        technical_explanation="DB pool",
+        expected_outcome="Lower wait time",
+        business_impact="Restore latency",
+        operational_impact="Rolling reload",
+    )
+    rec_stor = RemediationRecommendation(
+        recommendation_id="REC-B",
+        title="Expand persistent volume storage",
+        problem_addressed="Disk full",
+        proposed_action="Expand volume storage attached to checkout-api",
+        technical_explanation="Storage resize",
+        expected_outcome="More disk space",
+        business_impact="Prevent write halt",
+        operational_impact="Infra change",
+    )
+    rec_inv = RemediationRecommendation(
+        recommendation_id="REC-C",
+        title="Conduct manual investigation",
+        problem_addressed="Audit",
+        proposed_action="Do not modify infrastructure; inspect logs",
+        technical_explanation="Read-only",
+        expected_outcome="More facts",
+        business_impact="Safe",
+        operational_impact="Read-only",
+        requires_manual_investigation=True,
+    )
+    all_rbs = rollback_engine.build_all(report, [rec_db, rec_stor, rec_inv])
+    assert len(all_rbs) == 3
+    assert [rb.recommendation_id for rb in all_rbs] == ["REC-A", "REC-B", "REC-C"]
+    assert all_rbs[0].rollback_type == "database_configuration"
+    assert all_rbs[0].rollback_applicable is True
+    assert all_rbs[1].rollback_type == "storage_expansion"
+    assert all_rbs[1].rollback_applicable is False
+    assert all_rbs[2].rollback_type == "investigation_only"
+    assert all_rbs[2].rollback_applicable is False
+

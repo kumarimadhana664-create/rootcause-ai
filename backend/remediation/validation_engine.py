@@ -1,16 +1,17 @@
 """Level 02 Metric-Aware Dynamic Validation Planning Engine.
 
-Supports four explicit metric improvement directions:
-- ``lower_is_better``: API latency, HTTP 5xx rate, DB latency, DB pool saturation, disk usage %
+Supports five explicit metric improvement directions:
+- ``lower_is_better``: API latency, HTTP 5xx rate, DB latency, DB pool saturation, disk/memory usage %
 - ``higher_is_better``: Available disk space, successful request rate, cache hit ratio, uptime
 - ``target_range``: Balanced operating band (e.g., CPU utilization safe operating range)
 - ``boolean_success``: Service health checks, readiness probes, smoke test pass/fail
+- ``unknown``: Unrecognized metrics — NEVER defaults to ``lower_is_better``; requires manual validation
 
-Safety & correctness guarantees:
-- Never invents a baseline when none exists.
-- Clearly labels estimated thresholds (``proposed_estimate_requires_human_review``).
+Strict validation guarantees:
+- Never invents a baseline or threshold for unknown/invalid metrics.
+- Rejects negative SLOs, percentage SLOs outside [0, 100], and target ranges with low >= high.
+- Unknown or estimated thresholds always evaluate to ``INDETERMINATE`` (never automatic ``PASS``).
 - Safely handles ``None``, zero, negative, ``NaN``, and infinite values.
-- Explains the exact calculation behind every derived threshold.
 """
 
 from __future__ import annotations
@@ -20,7 +21,13 @@ from typing import Any, Literal
 
 from backend.schemas import IncidentReport, RemediationRecommendation, ValidationPlan
 
-MetricDirection = Literal["lower_is_better", "higher_is_better", "target_range", "boolean_success"]
+MetricDirection = Literal[
+    "lower_is_better",
+    "higher_is_better",
+    "target_range",
+    "boolean_success",
+    "unknown",
+]
 
 
 def _is_valid_number(value: Any) -> bool:
@@ -34,10 +41,12 @@ def _is_valid_number(value: Any) -> bool:
 
 
 def classify_metric_direction(metric_name: str) -> MetricDirection:
-    """Determine the evaluation direction for a metric name deterministically."""
+    """Determine the evaluation direction deterministically; NEVER defaults unknown metrics."""
     name = (metric_name or "").strip().lower()
+    if not name:
+        return "unknown"
 
-    if any(k in name for k in ("health", "ready", "readiness", "alive", "probe", "up", "smoke", "boolean", "status_ok")):
+    if any(k in name for k in ("health", "ready", "readiness", "alive", "probe", "smoke", "boolean", "status_ok")) or name == "up":
         return "boolean_success"
 
     if any(
@@ -53,7 +62,6 @@ def classify_metric_direction(metric_name: str) -> MetricDirection:
             "cache_hit",
             "uptime",
             "availability",
-            "throughput_ok",
         )
     ):
         return "higher_is_better"
@@ -61,7 +69,61 @@ def classify_metric_direction(metric_name: str) -> MetricDirection:
     if any(k in name for k in ("cpu_usage", "cpu_utilization", "cpu_pct")):
         return "target_range"
 
-    return "lower_is_better"
+    if any(
+        k in name
+        for k in (
+            "latency",
+            "response_time",
+            "duration",
+            "error_rate",
+            "http_error",
+            "5xx",
+            "4xx",
+            "timeout",
+            "connection_usage",
+            "pool_usage",
+            "disk_usage",
+            "memory_usage",
+            "queue_depth",
+            "lag",
+            "saturation",
+            "throttle",
+            "packet_loss",
+        )
+    ):
+        return "lower_is_better"
+
+    return "unknown"
+
+
+def _validate_slo_value(slo_target: Any, unit: str, direction: MetricDirection) -> tuple[bool, str]:
+    """Strictly validate an explicit SLO value against metric direction and unit."""
+    if slo_target is None:
+        return True, ""
+    if not _is_valid_number(slo_target):
+        return False, f"Invalid SLO value '{slo_target}': must be a finite numeric value."
+    val = float(slo_target)
+    if val < 0:
+        return False, f"Invalid negative SLO value ({val}{unit}) for direction '{direction}'."
+    if unit.strip() == "%" and (val < 0.0 or val > 100.0):
+        return False, f"Invalid percentage SLO value ({val}%): must be within 0%..100%."
+    return True, ""
+
+
+def _validate_target_range(
+    low_bound: Any, high_bound: Any, unit: str
+) -> tuple[bool, str]:
+    """Strictly validate target-range boundaries."""
+    if not _is_valid_number(low_bound) or not _is_valid_number(high_bound):
+        return False, "Target range bounds must be finite numeric values."
+    lo, hi = float(low_bound), float(high_bound)
+    if lo >= hi:
+        return False, f"Invalid target range [{lo}{unit}, {hi}{unit}]: lower bound must be strictly less than upper bound."
+    if lo < 0:
+        return False, f"Invalid target range lower bound ({lo}{unit}): negative values are not allowed."
+    if unit.strip() == "%" and (hi > 100.0 or lo > 100.0):
+        return False, f"Invalid percentage target range [{lo}%, {hi}%]: values must be within 0%..100%."
+    return True, ""
 
 
 def compute_metric_threshold(
@@ -70,20 +132,67 @@ def compute_metric_threshold(
     baseline: Any,
     unit: str = "",
     slo_target: float | None = None,
+    target_range: tuple[float, float] | None = None,
 ) -> dict[str, Any]:
-    """Compute a safe, direction-aware validation threshold specification with explanation."""
+    """Compute a safe, direction-aware validation threshold specification with strict validation."""
     direction = classify_metric_direction(metric_name)
+
+    # Strict rule: unknown metric direction NEVER defaults to lower_is_better or invented thresholds
+    if direction == "unknown":
+        return {
+            "metric": metric_name,
+            "direction": "unknown",
+            "success_threshold": "Manual validation required (unknown metric direction)",
+            "failure_threshold": "Manual validation required (unknown metric direction)",
+            "data_source": "unknown_metric_requires_manual_validation",
+            "is_estimated": True,
+            "validation_error": "",
+            "calculation": (
+                f"Metric '{metric_name}' has an unrecognized improvement direction; "
+                "refusing to invent thresholds or assume lower_is_better."
+            ),
+        }
 
     if direction == "boolean_success":
         return {
             "metric": metric_name,
-            "direction": direction,
+            "direction": "boolean_success",
             "success_threshold": "== True (PASS / HTTP 200)",
             "failure_threshold": "== False (FAIL / non-200)",
             "data_source": "boolean_health_check_contract",
             "is_estimated": False,
+            "validation_error": "",
             "calculation": "Boolean health/readiness probes must report True/PASS consistently.",
         }
+
+    # Validate explicit SLO if provided
+    slo_ok, slo_err = _validate_slo_value(slo_target, unit, direction)
+    if not slo_ok:
+        return {
+            "metric": metric_name,
+            "direction": direction,
+            "success_threshold": "Invalid SLO rejected — manual validation required",
+            "failure_threshold": "Invalid SLO rejected — manual validation required",
+            "data_source": "invalid_slo_rejected",
+            "is_estimated": True,
+            "validation_error": slo_err,
+            "calculation": slo_err,
+        }
+
+    # Validate explicit target_range if provided
+    if target_range is not None:
+        tr_ok, tr_err = _validate_target_range(target_range[0], target_range[1], unit)
+        if not tr_ok:
+            return {
+                "metric": metric_name,
+                "direction": direction,
+                "success_threshold": "Invalid target range rejected — manual validation required",
+                "failure_threshold": "Invalid target range rejected — manual validation required",
+                "data_source": "invalid_target_range_rejected",
+                "is_estimated": True,
+                "validation_error": tr_err,
+                "calculation": tr_err,
+            }
 
     base_ok = _is_valid_number(baseline)
     obs_ok = _is_valid_number(observed)
@@ -96,6 +205,7 @@ def compute_metric_threshold(
             "failure_threshold": "Worse than pre-change snapshot (estimated; verify)",
             "data_source": "proposed_estimate_requires_human_review",
             "is_estimated": True,
+            "validation_error": "",
             "calculation": (
                 f"No valid numeric baseline available for {metric_name}; "
                 "cannot derive threshold quantitatively without inventing a baseline."
@@ -106,7 +216,6 @@ def compute_metric_threshold(
     obs_val = float(observed) if obs_ok else base_val
     is_pct = unit.strip() == "%"
 
-    # Handle negative baseline safely (clamp non-negative telemetry expectations at 0)
     if base_val < 0:
         return {
             "metric": metric_name,
@@ -115,28 +224,40 @@ def compute_metric_threshold(
             "failure_threshold": "Worse than pre-change snapshot",
             "data_source": "proposed_estimate_requires_human_review",
             "is_estimated": True,
+            "validation_error": "",
             "calculation": (
                 f"Baseline value ({base_val}{unit}) is negative and invalid for standard positive telemetry; "
                 "manual review required."
             ),
         }
 
+    if is_pct and base_val > 100.0:
+        return {
+            "metric": metric_name,
+            "direction": direction,
+            "success_threshold": "Manual baseline verification required",
+            "failure_threshold": "Worse than pre-change snapshot",
+            "data_source": "proposed_estimate_requires_human_review",
+            "is_estimated": True,
+            "validation_error": f"Baseline percentage ({base_val}%) exceeds 100%.",
+            "calculation": f"Baseline percentage ({base_val}%) exceeds valid 0%..100% range; manual review required.",
+        }
+
     if direction == "higher_is_better":
-        if base_val == 0.0:
+        if base_val == 0.0 and slo_target is None:
             floor = 0.01 if not is_pct else 1.0
-            calc = "Zero baseline detected; requires strictly positive improvement (>= minimal floor)."
+            calc = "Zero baseline detected; requires strictly positive improvement (>= minimal floor, estimated)."
             is_est = True
             source = "proposed_estimate_requires_human_review"
         else:
-            # Must recover to at least 90% of baseline (or SLO if explicitly provided)
-            floor = round(slo_target if _is_valid_number(slo_target) else max(0.0, base_val * 0.90), 2)
+            floor = round(float(slo_target) if slo_target is not None else max(0.0, base_val * 0.90), 2)
             calc = (
-                f"Higher is better: target >= SLO ({floor}{unit})."
-                if _is_valid_number(slo_target)
+                f"Higher is better: explicit service SLO >= {floor}{unit}."
+                if slo_target is not None
                 else f"Higher is better: 90% of baseline ({base_val}{unit} * 0.90 = {floor}{unit})."
             )
             is_est = False
-            source = "service_slo" if _is_valid_number(slo_target) else "derived_from_incident_baseline"
+            source = "service_slo" if slo_target is not None else "derived_from_incident_baseline"
         fail_ceil = round(min(obs_val * 1.05, floor * 0.85), 2) if obs_val > 0 else 0.0
         return {
             "metric": metric_name,
@@ -147,14 +268,40 @@ def compute_metric_threshold(
             "failure_bound": fail_ceil,
             "data_source": source,
             "is_estimated": is_est,
+            "validation_error": "",
             "calculation": calc,
         }
 
     if direction == "target_range":
-        # Safe operating band around baseline (e.g., CPU within 5%–75% capped safely)
-        low_bound = round(max(0.0, base_val * 0.25 if base_val > 0 else 5.0), 2)
-        high_default = max(base_val * 1.25, base_val + (10.0 if is_pct else 5.0))
-        high_bound = round(min(100.0 if is_pct else high_default, slo_target if _is_valid_number(slo_target) else high_default), 2)
+        if target_range is not None:
+            low_bound, high_bound = round(float(target_range[0]), 2), round(float(target_range[1]), 2)
+            source = "service_slo"
+            is_est = False
+            calc = f"Target range: explicit validated band {low_bound}{unit} .. {high_bound}{unit}."
+        else:
+            low_bound = round(max(0.0, base_val * 0.25 if base_val > 0 else 5.0), 2)
+            high_default = max(base_val * 1.25, base_val + (10.0 if is_pct else 5.0))
+            high_bound = round(
+                min(100.0 if is_pct else high_default, float(slo_target) if slo_target is not None else high_default),
+                2,
+            )
+            if low_bound >= high_bound:
+                return {
+                    "metric": metric_name,
+                    "direction": direction,
+                    "success_threshold": "Invalid derived target range — manual validation required",
+                    "failure_threshold": "Invalid derived target range — manual validation required",
+                    "data_source": "invalid_target_range_rejected",
+                    "is_estimated": True,
+                    "validation_error": f"Derived range [{low_bound}{unit}, {high_bound}{unit}] invalid (low >= high).",
+                    "calculation": f"Derived range [{low_bound}{unit}, {high_bound}{unit}] is invalid; manual review required.",
+                }
+            source = "service_slo" if slo_target is not None else "derived_from_incident_baseline"
+            is_est = base_val == 0.0 and slo_target is None
+            calc = (
+                f"Target range: safe operating band around baseline {base_val}{unit} "
+                f"({low_bound}{unit} to {high_bound}{unit})."
+            )
         fail_high = round(min(100.0 if is_pct else high_bound * 1.25, max(high_bound + (5.0 if is_pct else 5.0), obs_val * 0.95)), 2)
         return {
             "metric": metric_name,
@@ -164,22 +311,20 @@ def compute_metric_threshold(
             "low_bound": low_bound,
             "high_bound": high_bound,
             "failure_bound": fail_high,
-            "data_source": "service_slo" if _is_valid_number(slo_target) else "derived_from_incident_baseline",
-            "is_estimated": base_val == 0.0,
-            "calculation": (
-                f"Target range: safe operating band around baseline {base_val}{unit} "
-                f"({low_bound}{unit} to {high_bound}{unit})."
-            ),
+            "data_source": source,
+            "is_estimated": is_est,
+            "validation_error": "",
+            "calculation": calc,
         }
 
     # lower_is_better
-    if base_val == 0.0:
+    if base_val == 0.0 and slo_target is None:
         target_max = round(0.5 if is_pct else 5.0, 2)
         fail_min = round(max(obs_val * 0.9, target_max * 2.0), 2)
         source = "proposed_estimate_requires_human_review"
         is_est = True
         calc = f"Zero baseline detected; using conservative cap <= {target_max}{unit} (estimated)."
-    elif _is_valid_number(slo_target):
+    elif slo_target is not None:
         target_max = round(float(slo_target), 2)
         fail_min = round(max(obs_val * 0.9, target_max * 1.5), 2)
         source = "service_slo"
@@ -201,20 +346,27 @@ def compute_metric_threshold(
         "failure_bound": fail_min,
         "data_source": source,
         "is_estimated": is_est,
+        "validation_error": "",
         "calculation": calc,
     }
 
 
 def evaluate_validation_result(actual: Any, spec: dict[str, Any]) -> Literal["PASS", "FAIL", "INDETERMINATE"]:
-    """Evaluate a measured post-change value against a threshold specification."""
-    direction = spec.get("direction", "lower_is_better")
+    """Evaluate a measured post-change value against a threshold specification.
+
+    Unknown, estimated, or rejected specs ALWAYS return ``INDETERMINATE`` (never automatic PASS).
+    """
+    direction = spec.get("direction", "unknown")
+
+    if direction == "unknown" or spec.get("is_estimated") or spec.get("validation_error"):
+        return "INDETERMINATE"
 
     if direction == "boolean_success":
         if isinstance(actual, bool):
             return "PASS" if actual else "FAIL"
         return "INDETERMINATE"
 
-    if not _is_valid_number(actual) or spec.get("is_estimated"):
+    if not _is_valid_number(actual):
         return "INDETERMINATE"
 
     val = float(actual)
@@ -240,7 +392,9 @@ def evaluate_validation_result(actual: Any, spec: dict[str, Any]) -> Literal["PA
         lo = spec.get("low_bound")
         hi = spec.get("high_bound")
         f_hi = spec.get("failure_bound")
-        if lo is not None and hi is not None and float(lo) <= val <= float(hi):
+        if lo is None or hi is None or float(lo) >= float(hi):
+            return "INDETERMINATE"
+        if float(lo) <= val <= float(hi):
             return "PASS"
         if f_hi is not None and (val > float(f_hi) or val < 0):
             return "FAIL"
@@ -331,7 +485,6 @@ class ValidationEngine:
                 }
             )
 
-        # Always include boolean health check verification
         health_spec = compute_metric_threshold("service_health", True, True)
         success_criteria.append(f"service_health ({health_spec['direction']}): {health_spec['success_threshold']}.")
         failure_criteria.append(f"service_health ({health_spec['direction']}): {health_spec['failure_threshold']}.")

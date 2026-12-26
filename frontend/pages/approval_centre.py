@@ -137,8 +137,20 @@ def render_approval_centre(theme_mode: Literal["light", "dark"] = "dark") -> Non
         unsafe_allow_html=True,
     )
 
-    # Human Approval Decision Gate (RBAC-enforced)
+    # Human Approval Decision Gate (RBAC-enforced + server-side evidence safety block)
+    pkg_blocked = bool(pkg.get("approval_blocked")) or any(
+        bool(r.get("approval_blocked")) for r in pkg.get("recommendations", [])
+    )
+    block_reason = pkg.get("approval_block_reason") or next(
+        (r.get("blocked_reason") for r in pkg.get("recommendations", []) if r.get("blocked_reason")),
+        "Unresolved contradictory or insufficient evidence requires manual investigation.",
+    )
     st.markdown('<div class="rc-panel"><div class="rc-panel-title">Submit Human Approval Decision (Does Not Execute Infrastructure Changes)</div>', unsafe_allow_html=True)
+    if pkg_blocked:
+        st.error(
+            f"**APPROVAL BLOCKED (Evidence Safety Policy):** {block_reason}\n\n"
+            "Only **Changes Requested** or **Rejected** decisions may be recorded until evidence conflicts are resolved."
+        )
     if not can_decide:
         st.caption("Viewer role has read-only access. Sign in as an Engineer or Admin to submit approval decisions.")
     elif status_val != "Pending Approval":
@@ -147,10 +159,15 @@ def render_approval_centre(theme_mode: Literal["light", "dark"] = "dark") -> Non
             "Regenerate the package to create a new version if further review is needed."
         )
     else:
+        allowed_decisions = (
+            ["Changes Requested", "Rejected"]
+            if pkg_blocked
+            else ["Approved – Not Executed", "Changes Requested", "Rejected"]
+        )
         with st.form("rc_approval_decision_form"):
             decision_choice = st.radio(
                 "Decision",
-                options=["Approved – Not Executed", "Changes Requested", "Rejected"],
+                options=allowed_decisions,
                 horizontal=True,
             )
             comments = st.text_area(
@@ -256,21 +273,22 @@ def render_approval_centre(theme_mode: Literal["light", "dark"] = "dark") -> Non
         st.markdown("</div>", unsafe_allow_html=True)
 
     with col_gh2:
-        rp = pkg.get("rollback_plan", {})
-        rb_app_label = "APPLICABLE" if rp.get("rollback_applicable", True) else "NOT APPLICABLE / ONE-WAY"
-        st.markdown('<div class="rc-panel"><div class="rc-panel-title">H. Rollback Plan</div>', unsafe_allow_html=True)
-        st.caption(
-            f"Type: **`{rp.get('rollback_type', 'configuration_change')}`** | "
-            f"Rollback: **{rb_app_label}** | "
-            f"Responsible Role: **{rp.get('responsible_role', 'On-Call SRE')}** | "
-            f"Recovery Time: **{rp.get('expected_recovery_time', '5–15 min')}**"
-        )
-        if rp.get("applicability_reason"):
-            st.caption(rp["applicability_reason"])
-        for i, s in enumerate(rp.get("rollback_steps", []), start=1):
-            st.markdown(f"{i}. {s}")
-        if rp.get("guarantee_disclaimer"):
-            st.warning(rp["guarantee_disclaimer"])
+        per_rbs = pkg.get("per_recommendation_rollbacks") or ([pkg["rollback_plan"]] if pkg.get("rollback_plan") else [])
+        st.markdown('<div class="rc-panel"><div class="rc-panel-title">H. Individual Rollback Assessments</div>', unsafe_allow_html=True)
+        for rb in per_rbs:
+            rb_id = rb.get("recommendation_id") or "package-summary"
+            rb_app_label = "APPLICABLE" if rb.get("rollback_applicable", True) else "NOT APPLICABLE / ONE-WAY"
+            st.markdown(f"**`{rb_id}`** — `{rb.get('rollback_type', 'configuration_change')}` (**{rb_app_label}**)")
+            st.caption(
+                f"Responsible Role: **{rb.get('responsible_role', 'On-Call SRE')}** | "
+                f"Recovery Time: **{rb.get('expected_recovery_time', '5–15 min')}**"
+            )
+            if rb.get("applicability_reason"):
+                st.caption(rb["applicability_reason"])
+            for i, s in enumerate(rb.get("rollback_steps", []), start=1):
+                st.markdown(f"{i}. {s}")
+            if rb.get("guarantee_disclaimer"):
+                st.warning(rb["guarantee_disclaimer"])
         st.markdown("</div>", unsafe_allow_html=True)
 
     st.markdown('<div class="rc-panel"><div class="rc-panel-title">I. Dependencies and Prerequisites</div>', unsafe_allow_html=True)

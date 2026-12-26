@@ -59,19 +59,21 @@ class RollbackEngine:
                 return ev
         return None
 
-    def build(
+    def build_for_recommendation(
         self,
         report: IncidentReport,
-        recommendations: list[RemediationRecommendation],
+        rec: RemediationRecommendation | None,
     ) -> RollbackPlan:
-        primary = recommendations[0] if recommendations else None
-        rb_type = classify_rollback_type(primary)
+        """Build an individual rollback assessment tailored to a single recommendation."""
+        rb_type = classify_rollback_type(rec)
+        rec_id = rec.recommendation_id if rec else ""
         svc = report.affected_service
-        primary_title = primary.title if primary else "approved remediation"
+        primary_title = rec.title if rec else "approved remediation"
         deploy_event = self._extract_deployment_event(report)
 
         if rb_type == "investigation_only":
             return RollbackPlan(
+                recommendation_id=rec_id,
                 rollback_applicable=False,
                 rollback_type="investigation_only",
                 applicability_reason=(
@@ -99,6 +101,7 @@ class RollbackEngine:
 
         if rb_type == "storage_expansion":
             return RollbackPlan(
+                recommendation_id=rec_id,
                 rollback_applicable=False,
                 rollback_type="storage_expansion",
                 applicability_reason=(
@@ -155,6 +158,7 @@ class RollbackEngine:
                 else f"Restore last verified release artifact for {svc} (exact artifact ID/SHA must be manually confirmed; not invented)"
             )
             return RollbackPlan(
+                recommendation_id=rec_id,
                 rollback_applicable=True,
                 rollback_type="deployment_rollback",
                 applicability_reason=(
@@ -202,6 +206,7 @@ class RollbackEngine:
 
         if rb_type == "database_configuration":
             return RollbackPlan(
+                recommendation_id=rec_id,
                 rollback_applicable=True,
                 rollback_type="database_configuration",
                 applicability_reason=(
@@ -253,6 +258,7 @@ class RollbackEngine:
 
         if rb_type == "infrastructure_scaling":
             return RollbackPlan(
+                recommendation_id=rec_id,
                 rollback_applicable=True,
                 rollback_type="infrastructure_scaling",
                 applicability_reason=(
@@ -299,6 +305,7 @@ class RollbackEngine:
 
         # Default: configuration_change
         return RollbackPlan(
+            recommendation_id=rec_id,
             rollback_applicable=True,
             rollback_type="configuration_change",
             applicability_reason=(
@@ -345,6 +352,24 @@ class RollbackEngine:
                 "changes may require manual operator verification."
             ),
         )
+
+    def build_all(
+        self,
+        report: IncidentReport,
+        recommendations: list[RemediationRecommendation],
+    ) -> list[RollbackPlan]:
+        """Generate an independent rollback assessment for EVERY recommendation."""
+        if not recommendations:
+            return [self.build_for_recommendation(report, None)]
+        return [self.build_for_recommendation(report, rec) for rec in recommendations]
+
+    def build(
+        self,
+        report: IncidentReport,
+        recommendations: list[RemediationRecommendation],
+    ) -> RollbackPlan:
+        """Backward-compatible single rollback summary (first recommendation's assessment)."""
+        return self.build_all(report, recommendations)[0]
 
 
 rollback_engine = RollbackEngine()

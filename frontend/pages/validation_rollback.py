@@ -144,48 +144,60 @@ def render_validation_rollback(theme_mode: Literal["light", "dark"] = "dark") ->
         st.markdown("</div>", unsafe_allow_html=True)
 
     with col_r:
-        rb_applicable = rp.get("rollback_applicable", True)
-        rb_badge = '<span class="rc-badge rc-badge-low">APPLICABLE</span>' if rb_applicable else '<span class="rc-badge rc-badge-medium">NOT APPLICABLE / ONE-WAY</span>'
-        st.markdown(f'<div class="rc-panel"><div class="rc-panel-title"><span>Rollback Plan</span>{rb_badge}</div>', unsafe_allow_html=True)
-        if rp.get("applicability_reason"):
-            st.info(f"**Applicability ({rp.get('rollback_type', 'configuration_change')}):** {rp['applicability_reason']}")
-        st.warning(rp.get("guarantee_disclaimer", "Rollback is NOT guaranteed."))
+        per_rbs = pkg.get("per_recommendation_rollbacks") or ([rp] if rp else [])
+        st.markdown('<div class="rc-panel"><div class="rc-panel-title"><span>Individual Rollback Assessments</span></div>', unsafe_allow_html=True)
+        for rb in per_rbs:
+            rb_id = rb.get("recommendation_id") or "package-summary"
+            rb_applicable = rb.get("rollback_applicable", True)
+            rb_label = "APPLICABLE" if rb_applicable else "NOT APPLICABLE / ONE-WAY"
+            rb_badge = "rc-badge-low" if rb_applicable else "rc-badge-medium"
+            st.markdown(
+                f'<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">'
+                f'<strong><code>{html.escape(str(rb_id))}</code> &nbsp;({html.escape(str(rb.get("rollback_type", "configuration_change")))})</strong>'
+                f'<span class="rc-badge {rb_badge}">{rb_label}</span>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+            if rb.get("applicability_reason"):
+                st.info(rb["applicability_reason"])
+            st.warning(rb.get("guarantee_disclaimer", "Rollback is NOT guaranteed."))
 
-        st.markdown(
-            f"""
-            <div class="rc-kv-row"><span class="rc-kv-key">Artifact / Config to Restore</span><span class="rc-kv-val">{html.escape(str(rp.get('artifact_to_restore', 'Verify before change')))}</span></div>
-            <div class="rc-kv-row"><span class="rc-kv-key">Responsible Role</span><span class="rc-kv-val">{html.escape(str(rp.get('responsible_role', 'On-Call SRE')))}</span></div>
-            <div class="rc-kv-row"><span class="rc-kv-key">Expected Recovery Time</span><span class="rc-kv-val">{html.escape(str(rp.get('expected_recovery_time', '5–15 minutes')))}</span></div>
-            """,
-            unsafe_allow_html=True,
-        )
+            st.markdown(
+                f"""
+                <div class="rc-kv-row"><span class="rc-kv-key">Artifact / Config to Restore</span><span class="rc-kv-val">{html.escape(str(rb.get('artifact_to_restore', 'Verify before change')))}</span></div>
+                <div class="rc-kv-row"><span class="rc-kv-key">Responsible Role</span><span class="rc-kv-val">{html.escape(str(rb.get('responsible_role', 'On-Call SRE')))}</span></div>
+                <div class="rc-kv-row"><span class="rc-kv-key">Expected Recovery Time</span><span class="rc-kv-val">{html.escape(str(rb.get('expected_recovery_time', '5–15 minutes')))}</span></div>
+                """,
+                unsafe_allow_html=True,
+            )
 
-        st.markdown("**Trigger Conditions:**")
-        for tc in rp.get("trigger_conditions", []):
-            st.markdown(f"- {tc}")
+            st.markdown("**Trigger Conditions:**")
+            for tc in rb.get("trigger_conditions", []):
+                st.markdown(f"- {tc}")
 
-        st.markdown("**Rollback Steps:**")
-        for i, step in enumerate(rp.get("rollback_steps", []), start=1):
-            st.markdown(f"{i}. {step}")
+            st.markdown("**Rollback Steps:**")
+            for i, step in enumerate(rb.get("rollback_steps", []), start=1):
+                st.markdown(f"{i}. {step}")
 
-        st.markdown("**Prerequisites:**")
-        for pre in rp.get("recovery_prerequisites", []):
-            st.markdown(f"- {pre}")
+            st.markdown("**Prerequisites:**")
+            for pre in rb.get("recovery_prerequisites", []):
+                st.markdown(f"- {pre}")
 
-        st.markdown("**Backup Requirements:**")
-        for bkp in rp.get("backup_requirements", []):
-            st.markdown(f"- {bkp}")
+            st.markdown("**Backup Requirements:**")
+            for bkp in rb.get("backup_requirements", []):
+                st.markdown(f"- {bkp}")
 
-        st.markdown("**Rollback Validation:**")
-        for i, rv in enumerate(rp.get("rollback_validation", []), start=1):
-            st.markdown(f"{i}. {rv}")
+            st.markdown("**Rollback Validation:**")
+            for i, rv in enumerate(rb.get("rollback_validation", []), start=1):
+                st.markdown(f"{i}. {rv}")
 
-        st.markdown("**Remaining / Rollback Risks:**")
-        for rr in rp.get("rollback_risks", []):
-            st.markdown(f"- {rr}")
+            st.markdown("**Remaining / Rollback Risks:**")
+            for rr in rb.get("rollback_risks", []):
+                st.markdown(f"- {rr}")
 
-        if rp.get("manual_recovery_requirements"):
-            st.markdown("**Manual Recovery Requirements:**")
-            for mr in rp["manual_recovery_requirements"]:
-                st.markdown(f"- {mr}")
+            if rb.get("manual_recovery_requirements"):
+                st.markdown("**Manual Recovery Requirements:**")
+                for mr in rb["manual_recovery_requirements"]:
+                    st.markdown(f"- {mr}")
+            st.divider()
         st.markdown("</div>", unsafe_allow_html=True)

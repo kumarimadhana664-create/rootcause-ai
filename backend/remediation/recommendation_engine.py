@@ -123,12 +123,16 @@ class RemediationRecommendationEngine:
         hyps: list[str],
         observed_svcs: list[str],
         reason: str,
+        *,
+        approval_blocked: bool = True,
+        blocked_reason: str = "",
     ) -> RemediationRecommendation:
         missing_summary = (
             "; ".join(report.missing_evidence[:3])
             if report.missing_evidence
             else "corroborating logs, events, or deployment diffs"
         )
+        effective_block_reason = blocked_reason or reason
         return RemediationRecommendation(
             recommendation_id=f"REC-{uuid.uuid4().hex[:8].upper()}",
             version=version,
@@ -141,7 +145,8 @@ class RemediationRecommendationEngine:
             ),
             technical_explanation=(
                 "Available evidence is insufficient or contradictory to safely isolate a single root cause "
-                "without risking an inappropriate configuration change."
+                "without risking an inappropriate configuration change. Actionable remediation is BLOCKED "
+                "until conflicting or missing evidence is resolved."
             ),
             why_appropriate=(
                 "Prevents speculative or unsupported changes when corroborating logs, baselines, or events "
@@ -155,11 +160,16 @@ class RemediationRecommendationEngine:
             business_impact="Reduces risk of worsening the incident through an incorrect change.",
             operational_impact="Read-only diagnostic triage by on-call engineer; zero infrastructure mutation.",
             preconditions=["Human engineer reviews missing_evidence and conflicting_signals lists"],
-            assumptions=["Additional read-only diagnostic sources exist outside the current snapshot"],
+            assumptions=[
+                "Additional read-only diagnostic sources exist outside the current snapshot",
+                *self._uncertainty_note(report),
+            ],
             supporting_evidence_refs=refs,
             verified_facts=facts,
             ai_hypotheses=hyps,
             requires_manual_investigation=True,
+            approval_blocked=approval_blocked,
+            blocked_reason=effective_block_reason if approval_blocked else "",
             confidence_score=report.confidence_score,
             reasoning_mode=report.reasoning_mode,
             llm_provider_used=report.llm_provider_used,
@@ -183,12 +193,33 @@ class RemediationRecommendationEngine:
         prov = report.llm_provider_used
         conf = report.confidence_score
 
-        # Guard 1: Insufficient evidence -> ALWAYS manual investigation only
+        # Guard 1: Contradictory evidence -> BLOCK actionable recommendations; investigation only!
+        if report.conflicting_signals:
+            conflict_summary = "; ".join(report.conflicting_signals[:3])
+            block_msg = (
+                f"Actionable remediation blocked due to {len(report.conflicting_signals)} unresolved "
+                f"conflicting evidence signal(s): {conflict_summary}"
+            )
+            return [
+                self._manual_investigation_rec(
+                    report,
+                    version,
+                    refs,
+                    facts,
+                    hyps,
+                    observed_svcs,
+                    reason="Contradictory evidence detected — manual conflict resolution required",
+                    approval_blocked=True,
+                    blocked_reason=block_msg,
+                )
+            ]
+
+        # Guard 2: Insufficient evidence -> ALWAYS manual investigation only (approval blocked)
         if (
             not report.anomalies
             or report.diagnosis_status == "inconclusive"
             or conf < 45
-            or not self._has_corroborating_logs_or_events(report) and conf < 60
+            or (not self._has_corroborating_logs_or_events(report) and conf < 60)
         ):
             return [
                 self._manual_investigation_rec(
@@ -199,6 +230,11 @@ class RemediationRecommendationEngine:
                     hyps,
                     observed_svcs,
                     reason="Insufficient verified evidence for safe configuration change",
+                    approval_blocked=True,
+                    blocked_reason=(
+                        f"Actionable remediation blocked: insufficient verified evidence "
+                        f"(confidence={conf}/100, diagnosis_status={report.diagnosis_status})."
+                    ),
                 )
             ]
 
