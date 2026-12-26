@@ -82,18 +82,32 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
             radial-gradient(circle at 88% 82%, rgba(56, 189, 248, 0.08), transparent 34%);
     }}
 
-    /* Hide default Streamlit chrome (Fork / GitHub / Main menu / Footer / Cloud badge) */
-    #MainMenu,
-    header[data-testid="stHeader"],
-    footer,
-    div[data-testid="stToolbar"],
+    /* Safe chrome-hiding CSS ONLY — MUST keep header/stSidebarCollapsedControl visible
+       so the sidebar expand/collapse arrow (>>) always works on desktop and mobile! */
+    #MainMenu {{
+        visibility: hidden;
+    }}
+    footer {{
+        visibility: hidden;
+    }}
     div[data-testid="stDecoration"],
     .stDeployButton,
     .viewerBadge_container__r5tak,
     a[href*="streamlit.io/cloud"] {{
         display: none !important;
-        visibility: hidden !important;
-        height: 0 !important;
+    }}
+    header[data-testid="stHeader"] {{
+        background-color: transparent !important;
+    }}
+    [data-testid="stSidebarCollapsedControl"],
+    [data-testid="stExpandSidebarButton"],
+    button[kind="header"] {{
+        visibility: visible !important;
+        display: inline-flex !important;
+        color: {t["text"]} !important;
+        background-color: {t["surface"]} !important;
+        border: 1px solid {t["border"]} !important;
+        border-radius: 6px !important;
     }}
 
     .block-container {{

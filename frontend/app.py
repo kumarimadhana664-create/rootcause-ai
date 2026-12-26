@@ -256,6 +256,29 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+# Belt-and-braces compact quick-navigation row so core pages stay reachable
+# even if the sidebar is collapsed on mobile or small screens.
+QUICK_NAV_PAGES = [
+    ("Main Dashboard", "Overview"),
+    ("AI Root-Cause Analysis", "Root Cause"),
+    ("Remediation Recommendations", "Remediation"),
+    ("Risk Assessment", "Risk (8-Dim)"),
+    ("Validation & Rollback", "Validation & Rollback"),
+    ("Approval Centre", "Approval Centre"),
+]
+qn_cols = st.columns(len(QUICK_NAV_PAGES))
+for q_col, (target_page, label) in zip(qn_cols, QUICK_NAV_PAGES):
+    with q_col:
+        is_current = active_page == target_page
+        if st.button(
+            label,
+            key=f"quick_nav_{target_page}",
+            type="primary" if is_current else "secondary",
+            use_container_width=True,
+        ):
+            if not is_current:
+                navigate_to(target_page)
+
 page = st.session_state["nav_page"]
 if page == "Main Dashboard":
     render_overview(theme_mode)
