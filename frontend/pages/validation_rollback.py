@@ -104,7 +104,7 @@ def render_validation_rollback(theme_mode: Literal["light", "dark"] = "dark") ->
                     [
                         {
                             "Metric": ts.get("metric", ""),
-                            "Direction": ts.get("direction", "lower_is_better"),
+                            "Direction": ts.get("direction", "unknown"),
                             "Success": ts.get("success_threshold", ""),
                             "Failure": ts.get("failure_threshold", ""),
                             "Source": ts.get("data_source", ""),
@@ -144,16 +144,25 @@ def render_validation_rollback(theme_mode: Literal["light", "dark"] = "dark") ->
         st.markdown("</div>", unsafe_allow_html=True)
 
     with col_r:
-        per_rbs = pkg.get("per_recommendation_rollbacks") or ([rp] if rp else [])
+        per_rbs = pkg.get("per_recommendation_rollbacks") or []
+        rec_by_id = {
+            r.get("recommendation_id"): r
+            for r in pkg.get("recommendations", [])
+            if r.get("recommendation_id")
+        }
         st.markdown('<div class="rc-panel"><div class="rc-panel-title"><span>Individual Rollback Assessments</span></div>', unsafe_allow_html=True)
+        if not per_rbs:
+            st.caption("No individual rollback assessments attached to this package.")
         for rb in per_rbs:
-            rb_id = rb.get("recommendation_id") or "package-summary"
+            rb_id = rb.get("recommendation_id") or "unlinked"
+            matched_rec = rec_by_id.get(rb_id)
+            rec_title = f" — {matched_rec.get('title', '')}" if matched_rec else ""
             rb_applicable = rb.get("rollback_applicable", True)
             rb_label = "APPLICABLE" if rb_applicable else "NOT APPLICABLE / ONE-WAY"
             rb_badge = "rc-badge-low" if rb_applicable else "rc-badge-medium"
             st.markdown(
                 f'<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">'
-                f'<strong><code>{html.escape(str(rb_id))}</code> &nbsp;({html.escape(str(rb.get("rollback_type", "configuration_change")))})</strong>'
+                f'<strong><code>{html.escape(str(rb_id))}</code>{html.escape(rec_title)} &nbsp;({html.escape(str(rb.get("rollback_type", "configuration_change")))})</strong>'
                 f'<span class="rc-badge {rb_badge}">{rb_label}</span>'
                 f'</div>',
                 unsafe_allow_html=True,

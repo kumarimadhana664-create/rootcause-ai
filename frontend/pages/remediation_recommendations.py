@@ -67,10 +67,26 @@ def render_remediation_recommendations(theme_mode: Literal["light", "dark"] = "d
     )
 
     recs = pkg.get("recommendations", [])
+    ra_data = pkg.get("risk_assessment", {})
+    risk_by_rec = {
+        item.get("recommendation_id"): item
+        for item in (ra_data.get("per_recommendation_risks") or [])
+        if item.get("recommendation_id")
+    }
+    rb_by_rec = {
+        rb.get("recommendation_id"): rb
+        for rb in (pkg.get("per_recommendation_rollbacks") or [])
+        if rb.get("recommendation_id")
+    }
+    vp_data = pkg.get("validation_plan", {})
+    pkg_status = str(pkg.get("approval_status", "Pending Approval"))
     for idx_r, rec in enumerate(recs, start=1):
-        risk = str(rec.get("risk_level", "MEDIUM")).upper()
-        badge_cls = f"rc-badge-{risk.lower()}" if risk in {"LOW", "MEDIUM", "HIGH", "CRITICAL"} else "rc-badge-medium"
         rec_id = rec.get("recommendation_id", f"REC-{idx_r}")
+        matched_risk = risk_by_rec.get(rec_id)
+        matched_rb = rb_by_rec.get(rec_id)
+        risk = str((matched_risk or {}).get("overall_risk_level") or rec.get("risk_level", "MEDIUM")).upper()
+        badge_cls = f"rc-badge-{risk.lower()}" if risk in {"LOW", "MEDIUM", "HIGH", "CRITICAL"} else "rc-badge-medium"
+        rec_status = "BLOCKED — Manual Review Required" if rec.get("approval_blocked") else pkg_status
         st.markdown(
             f"""
             <div class="rc-panel">
@@ -79,9 +95,21 @@ def render_remediation_recommendations(theme_mode: Literal["light", "dark"] = "d
                     <span class="rc-badge {badge_cls}">Risk: {html.escape(risk)}</span>
                 </div>
                 <div class="rc-kv-row"><span class="rc-kv-key">Execution State</span><span class="rc-kv-val" style="color:{t['danger']};font-weight:600;">NOT EXECUTED (Advisory Only)</span></div>
+                <div class="rc-kv-row"><span class="rc-kv-key">Approval Status</span><span class="rc-kv-val">{html.escape(rec_status)}</span></div>
                 <div class="rc-kv-row"><span class="rc-kv-key">Linked Incident</span><span class="rc-kv-val">{html.escape(chosen_id)} (v{int(rec.get('version', pkg.get('recommendation_version', 1)))})</span></div>
             """,
             unsafe_allow_html=True,
+        )
+        if matched_rb:
+            rb_app = "APPLICABLE" if matched_rb.get("rollback_applicable", True) else "NOT APPLICABLE / ONE-WAY"
+            st.markdown(
+                f"**Matched Rollback (`{rec_id}`):** `{matched_rb.get('rollback_type', 'configuration_change')}` — "
+                f"**{rb_app}** ({matched_rb.get('responsible_role', 'On-Call SRE')})"
+            )
+        val_metrics = ", ".join(vp_data.get("metrics_to_monitor", [])) or "Manual validation required"
+        st.markdown(
+            f"**Validation Criteria:** `{val_metrics}` "
+            f"({'estimated/manual thresholds present' if vp_data.get('has_estimated_thresholds') else 'baseline/SLO derived'})"
         )
         st.markdown(f"**Proposed Action:** {rec.get('proposed_action', 'N/A')}")
         st.markdown(f"**Reason for Recommendation:** {rec.get('problem_addressed', 'N/A')}")

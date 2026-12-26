@@ -411,8 +411,10 @@ class ValidationEngine:
         report: IncidentReport,
         recommendations: list[RemediationRecommendation],
         service_slos: dict[str, float] | None = None,
+        target_ranges: dict[str, tuple[float, float]] | None = None,
     ) -> ValidationPlan:
         slos = service_slos or {}
+        ranges = target_ranges or {}
         baseline = {
             "incident_id": report.incident_id,
             "data_source": report.data_source.value,
@@ -435,6 +437,7 @@ class ValidationEngine:
                     baseline=anom.expected_baseline,
                     unit=anom.unit,
                     slo_target=slos.get(anom.metric_name),
+                    target_range=ranges.get(anom.metric_name),
                 )
                 if spec["is_estimated"]:
                     has_estimated = True
@@ -449,16 +452,17 @@ class ValidationEngine:
                     f"{anom.metric_name} ({spec['direction']}): {spec['failure_threshold']} "
                     f"(observed peak: {anom.observed_value}{anom.unit})."
                 )
-                threshold_sources.append(
-                    {
-                        "metric": anom.metric_name,
-                        "direction": spec["direction"],
-                        "success_threshold": spec["success_threshold"],
-                        "failure_threshold": spec["failure_threshold"],
-                        "data_source": spec["data_source"],
-                        "calculation": spec["calculation"],
-                    }
-                )
+                src_entry = {
+                    "metric": anom.metric_name,
+                    "direction": spec["direction"],
+                    "success_threshold": spec["success_threshold"],
+                    "failure_threshold": spec["failure_threshold"],
+                    "data_source": spec["data_source"],
+                    "calculation": spec["calculation"],
+                }
+                if spec.get("validation_error"):
+                    src_entry["validation_error"] = spec["validation_error"]
+                threshold_sources.append(src_entry)
             metrics_to_monitor = [a.metric_name for a in report.anomalies]
         else:
             has_estimated = True

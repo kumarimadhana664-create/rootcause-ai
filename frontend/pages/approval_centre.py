@@ -217,14 +217,45 @@ def render_approval_centre(theme_mode: Literal["light", "dark"] = "dark") -> Non
 
     st.markdown('<div class="rc-panel"><div class="rc-panel-title">D. Remediation Recommendations (NOT EXECUTED)</div>', unsafe_allow_html=True)
     recs = pkg.get("recommendations", [])
+    rec_by_id = {r.get("recommendation_id"): r for r in recs if r.get("recommendation_id")}
+    risk_by_rec = {
+        item.get("recommendation_id"): item
+        for item in (ra.get("per_recommendation_risks") or [])
+        if item.get("recommendation_id")
+    }
+    rb_by_rec = {
+        rb.get("recommendation_id"): rb
+        for rb in (pkg.get("per_recommendation_rollbacks") or [])
+        if rb.get("recommendation_id")
+    }
+    vp_summary = pkg.get("validation_plan", {})
+    val_metrics_str = ", ".join(vp_summary.get("metrics_to_monitor", [])) or "Manual validation required"
     if recs:
         for r in recs:
-            st.markdown(
-                f"**`{r.get('recommendation_id', '')}` [{r.get('priority', '')}] {r.get('title', '')}** "
-                f"(Risk: `{r.get('risk_level', '')}` — *NOT EXECUTED*)"
+            rid = r.get("recommendation_id", "")
+            matched_risk = risk_by_rec.get(rid)
+            matched_rb = rb_by_rec.get(rid)
+            rec_status = "BLOCKED — Manual Review Required" if r.get("approval_blocked") else status_val
+            risk_label = (
+                f"{matched_risk.get('overall_risk_level')} ({matched_risk.get('overall_risk_score', 'N/A')}/100)"
+                if matched_risk
+                else f"{r.get('risk_level', 'UNKNOWN')}"
             )
+            rb_label = (
+                f"`{matched_rb.get('rollback_type')}` ({'APPLICABLE' if matched_rb.get('rollback_applicable', True) else 'NOT APPLICABLE / ONE-WAY'})"
+                if matched_rb
+                else "No matched rollback assessment"
+            )
+            st.markdown(
+                f"**`{rid}` [{r.get('priority', '')}] {r.get('title', '')}** "
+                f"(Risk: `{risk_label}` — Status: **{rec_status}** — *NOT EXECUTED*)"
+            )
+            if r.get("approval_blocked") and r.get("blocked_reason"):
+                st.error(f"**Blocked Reason:** {r['blocked_reason']}")
             st.markdown(f"- **Proposed Action:** {r.get('proposed_action', '')}")
             st.markdown(f"- **Expected Outcome:** {r.get('expected_outcome', '')}")
+            st.markdown(f"- **Validation Criteria:** `{val_metrics_str}` ({'contains estimated/manual thresholds' if vp_summary.get('has_estimated_thresholds') else 'baseline/SLO derived'})")
+            st.markdown(f"- **Matched Rollback Assessment:** {rb_label}")
             if r.get("supporting_evidence_refs"):
                 st.caption(f"Evidence: {', '.join(r['supporting_evidence_refs'])}")
     else:
@@ -273,12 +304,16 @@ def render_approval_centre(theme_mode: Literal["light", "dark"] = "dark") -> Non
         st.markdown("</div>", unsafe_allow_html=True)
 
     with col_gh2:
-        per_rbs = pkg.get("per_recommendation_rollbacks") or ([pkg["rollback_plan"]] if pkg.get("rollback_plan") else [])
+        per_rbs = pkg.get("per_recommendation_rollbacks") or []
         st.markdown('<div class="rc-panel"><div class="rc-panel-title">H. Individual Rollback Assessments</div>', unsafe_allow_html=True)
+        if not per_rbs:
+            st.caption("No individual rollback assessments attached to this package.")
         for rb in per_rbs:
-            rb_id = rb.get("recommendation_id") or "package-summary"
+            rb_id = rb.get("recommendation_id") or "unlinked"
+            matched_rec = rec_by_id.get(rb_id)
+            rec_title = f" — {matched_rec.get('title', '')}" if matched_rec else ""
             rb_app_label = "APPLICABLE" if rb.get("rollback_applicable", True) else "NOT APPLICABLE / ONE-WAY"
-            st.markdown(f"**`{rb_id}`** — `{rb.get('rollback_type', 'configuration_change')}` (**{rb_app_label}**)")
+            st.markdown(f"**`{rb_id}`{rec_title}** — `{rb.get('rollback_type', 'configuration_change')}` (**{rb_app_label}**)")
             st.caption(
                 f"Responsible Role: **{rb.get('responsible_role', 'On-Call SRE')}** | "
                 f"Recovery Time: **{rb.get('expected_recovery_time', '5–15 min')}**"

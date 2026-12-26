@@ -59,6 +59,8 @@ class ApprovalService:
         persist: bool = True,
         actor_email: str = "system-workflow",
         ip_address: str = "",
+        service_slos: dict[str, float] | None = None,
+        target_ranges: dict[str, tuple[float, float]] | None = None,
     ) -> ApprovalPackage:
         existing = repository.get_approval_package(report.incident_id)
         version = (existing.recommendation_version + 1) if existing else 1
@@ -67,7 +69,12 @@ class ApprovalService:
 
         recommendations = recommendation_engine.generate(report, version=version)
         risk_assessment = risk_engine.assess(report, recommendations)
-        validation_plan = validation_engine.build(report, recommendations)
+        validation_plan = validation_engine.build(
+            report,
+            recommendations,
+            service_slos=service_slos,
+            target_ranges=target_ranges,
+        )
         per_rec_rollbacks = rollback_engine.build_all(report, recommendations)
         rollback_plan = per_rec_rollbacks[0] if per_rec_rollbacks else rollback_engine.build(report, recommendations)
 
