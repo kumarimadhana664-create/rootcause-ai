@@ -9,6 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from frontend.api_client import api_client
+from frontend.components.ui import render_empty_state, render_kpi_strip, render_page_header
 from frontend.styles.theme import get_theme_tokens
 
 
@@ -18,14 +19,9 @@ def render_system_health(theme_mode: Literal["light", "dark"] = "dark") -> None:
     health_meta = api_client.get_health()
     services = overview.get("service_health", [])
 
-    st.markdown(
-        """
-        <div class="rc-page-header">
-            <h1 class="rc-page-title">System Health Monitoring</h1>
-            <span class="rc-page-sub">Service readiness, dependency topology, and infrastructure health posture</span>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    render_page_header(
+        "System Health Monitoring",
+        "Service readiness, dependency topology, and infrastructure health posture",
     )
 
     overall = overview.get("overall_health", "HEALTHY")
@@ -34,37 +30,14 @@ def render_system_health(theme_mode: Literal["light", "dark"] = "dark") -> None:
     degraded_cnt = sum(1 for s in services if s["status"] == "degraded")
     critical_cnt = sum(1 for s in services if s["status"] == "critical")
 
-    st.markdown(
-        f"""
-        <div class="rc-kpi-strip">
-            <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">Overall Status</div>
-                <div class="rc-kpi-value" style="color:{o_color};">{html.escape(overall)}</div>
-                <div class="rc-kpi-sub">Source: {html.escape(str(overview.get('data_source', 'SIMULATED')))}</div>
-            </div>
-            <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">Healthy Services</div>
-                <div class="rc-kpi-value" style="color:{t['success']};">{healthy_cnt}</div>
-                <div class="rc-kpi-sub">Within nominal thresholds</div>
-            </div>
-            <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">Degraded Services</div>
-                <div class="rc-kpi-value" style="color:{t['warning'] if degraded_cnt else t['text']};">{degraded_cnt}</div>
-                <div class="rc-kpi-sub">Elevated latency or usage</div>
-            </div>
-            <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">Critical Services</div>
-                <div class="rc-kpi-value" style="color:{t['danger'] if critical_cnt else t['text']};">{critical_cnt}</div>
-                <div class="rc-kpi-sub">Immediate attention needed</div>
-            </div>
-            <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">Backend Engine</div>
-                <div class="rc-kpi-value" style="font-size:1rem;">{html.escape(str(health_meta.get('status', 'ok')).upper())}</div>
-                <div class="rc-kpi-sub">READ-ONLY verified</div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    render_kpi_strip(
+        [
+            {"label": "Overall Status", "value": overall, "sub": f"Source: {overview.get('data_source', 'SIMULATED')}", "color": o_color},
+            {"label": "Healthy Services", "value": str(healthy_cnt), "sub": "Within nominal thresholds", "color": t["success"]},
+            {"label": "Degraded Services", "value": str(degraded_cnt), "sub": "Elevated latency or usage", "color": t["warning"] if degraded_cnt else t["text"]},
+            {"label": "Critical Services", "value": str(critical_cnt), "sub": "Immediate attention needed", "color": t["danger"] if critical_cnt else t["text"]},
+            {"label": "Backend Engine", "value": str(health_meta.get("status", "ok")).upper(), "sub": "READ-ONLY verified", "value_style": "font-size:1rem;"},
+        ]
     )
 
     if overview.get("data_source", "SIMULATED") == "SIMULATED":

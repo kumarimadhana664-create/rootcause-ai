@@ -1,51 +1,70 @@
-"""Enterprise CSS theme and color tokens for ROOTCAUSE AI."""
+"""Enterprise CSS theme and color tokens for ROOTCAUSE AI.
+
+Dark mode uses the exact enterprise AIOps palette:
+- Main background: #0B1120
+- Sidebar: #0F172A
+- Card / surface: #151F32
+- Secondary surface: #1B2940
+- Primary accent: #38BDF8
+- Secondary accent: #6366F1
+- Success: #22C55E
+- Warning: #F59E0B
+- Critical: #EF4444
+- Main text: #F8FAFC
+- Secondary text: #94A3B8
+- Borders: #263449
+"""
 
 from __future__ import annotations
 
 from typing import Literal
 
 
-def get_theme_tokens(mode: Literal["light", "dark"] = "light") -> dict[str, str]:
+def get_theme_tokens(mode: Literal["light", "dark"] = "dark") -> dict[str, str]:
     if mode == "dark":
         return {
-            "bg": "#0B1220",
-            "surface": "#111A2E",
-            "surface_alt": "#16223B",
-            "border": "#24324D",
-            "text": "#F1F5F9",
+            "bg": "#0B1120",
+            "sidebar": "#0F172A",
+            "surface": "#151F32",
+            "surface_alt": "#1B2940",
+            "border": "#263449",
+            "text": "#F8FAFC",
             "text_muted": "#94A3B8",
-            "accent": "#3B82F6",
-            "accent_soft": "rgba(59, 130, 246, 0.14)",
+            "accent": "#38BDF8",
+            "accent_secondary": "#6366F1",
+            "accent_soft": "rgba(56, 189, 248, 0.12)",
             "success": "#22C55E",
-            "success_bg": "rgba(34, 197, 94, 0.14)",
+            "success_bg": "rgba(34, 197, 94, 0.12)",
             "warning": "#F59E0B",
-            "warning_bg": "rgba(245, 158, 11, 0.14)",
+            "warning_bg": "rgba(245, 158, 11, 0.12)",
             "danger": "#EF4444",
-            "danger_bg": "rgba(239, 68, 68, 0.14)",
+            "danger_bg": "rgba(239, 68, 68, 0.12)",
             "grid": "#1E293B",
             "plotly_template": "plotly_dark",
         }
     return {
-        "bg": "#F7F8FA",
+        "bg": "#F4F6FA",
+        "sidebar": "#FFFFFF",
         "surface": "#FFFFFF",
-        "surface_alt": "#F1F3F6",
-        "border": "#E2E5EB",
-        "text": "#111827",
-        "text_muted": "#6B7280",
-        "accent": "#2563EB",
-        "accent_soft": "#EFF6FF",
+        "surface_alt": "#F1F5F9",
+        "border": "#E2E8F0",
+        "text": "#0F172A",
+        "text_muted": "#64748B",
+        "accent": "#0284C7",
+        "accent_secondary": "#4F46E5",
+        "accent_soft": "#E0F2FE",
         "success": "#15803D",
         "success_bg": "#ECFDF5",
         "warning": "#B45309",
         "warning_bg": "#FFFBEB",
         "danger": "#B91C1C",
         "danger_bg": "#FEF2F2",
-        "grid": "#ECEFF4",
+        "grid": "#E2E8F0",
         "plotly_template": "plotly_white",
     }
 
 
-def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
+def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
     t = get_theme_tokens(mode)
     return f"""
     <style>
@@ -60,30 +79,86 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
         background-color: {t["bg"]};
     }}
 
-    /* Reduce excessive Streamlit top padding */
     .block-container {{
-        padding-top: 1.1rem;
-        padding-bottom: 2rem;
-        max-width: 1400px;
+        padding-top: 1.0rem;
+        padding-bottom: 2.2rem;
+        max-width: 1440px;
     }}
 
-    /* Sidebar styling */
+    /* Sidebar shell */
     section[data-testid="stSidebar"] {{
-        background-color: {t["surface"]};
+        background-color: {t["sidebar"]};
         border-right: 1px solid {t["border"]};
     }}
 
-    section[data-testid="stSidebar"] .stRadio > div {{
-        gap: 0.2rem;
+    section[data-testid="stSidebar"] > div:first-child {{
+        padding-top: 1rem;
     }}
 
-    section[data-testid="stSidebar"] label {{
-        font-size: 0.875rem;
+    section[data-testid="stSidebar"] .stRadio > div {{
+        gap: 0.16rem;
+    }}
+
+    section[data-testid="stSidebar"] .stRadio label {{
+        font-size: 0.84rem;
         font-weight: 500;
+        color: {t["text_muted"]};
+        padding: 0.34rem 0.65rem;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+        width: 100%;
+    }}
+
+    section[data-testid="stSidebar"] .stRadio label:hover {{
+        background-color: {t["surface_alt"]};
         color: {t["text"]};
     }}
 
-    /* Top bar */
+    section[data-testid="stSidebar"] .stRadio label:has(input:checked) {{
+        background-color: {t["accent_soft"]};
+        color: {t["accent"]};
+        border-color: rgba(56, 189, 248, 0.28);
+        font-weight: 600;
+    }}
+
+    section[data-testid="stSidebar"] .stRadio label p {{
+        font-size: 0.84rem;
+        line-height: 1.3;
+        margin: 0;
+    }}
+
+    .rc-sidebar-brand {{
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 2px 4px 10px 4px;
+    }}
+
+    .rc-sidebar-title {{
+        font-size: 0.96rem;
+        font-weight: 700;
+        color: {t["text"]};
+        letter-spacing: 0.01em;
+        line-height: 1.2;
+    }}
+
+    .rc-sidebar-sub {{
+        font-size: 0.72rem;
+        color: {t["text_muted"]};
+    }}
+
+    .rc-sidebar-user {{
+        background-color: {t["surface"]};
+        border: 1px solid {t["border"]};
+        border-radius: 8px;
+        padding: 10px 12px;
+        margin: 6px 0 10px 0;
+        font-size: 0.78rem;
+        line-height: 1.45;
+    }}
+
+    /* Compact topbar */
     .rc-topbar {{
         display: flex;
         flex-wrap: wrap;
@@ -92,9 +167,10 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
         gap: 12px;
         background-color: {t["surface"]};
         border: 1px solid {t["border"]};
-        border-radius: 6px;
+        border-radius: 8px;
         padding: 10px 16px;
         margin-bottom: 16px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
     }}
 
     .rc-brand {{
@@ -104,28 +180,37 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
     }}
 
     .rc-brand-mark {{
-        width: 24px;
-        height: 24px;
-        border-radius: 4px;
-        background-color: {t["accent"]};
+        width: 26px;
+        height: 26px;
+        border-radius: 6px;
+        background-color: {t["accent_secondary"]};
+        border: 1px solid {t["accent"]};
         color: #FFFFFF;
         font-weight: 700;
-        font-size: 0.78rem;
+        font-size: 0.76rem;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        letter-spacing: 0.02em;
+        letter-spacing: 0.03em;
+        flex-shrink: 0;
     }}
 
     .rc-brand-title {{
-        font-size: 0.95rem;
+        font-size: 0.94rem;
         font-weight: 600;
         color: {t["text"]};
         letter-spacing: -0.01em;
     }}
 
+    .rc-brand-crumb {{
+        font-size: 0.8rem;
+        color: {t["text_muted"]};
+        border-left: 1px solid {t["border"]};
+        padding-left: 10px;
+    }}
+
     .rc-brand-sub {{
-        font-size: 0.78rem;
+        font-size: 0.76rem;
         color: {t["text_muted"]};
         border-left: 1px solid {t["border"]};
         padding-left: 10px;
@@ -136,7 +221,7 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
         flex-wrap: wrap;
         align-items: center;
         gap: 8px;
-        font-size: 0.78rem;
+        font-size: 0.76rem;
     }}
 
     .rc-pill {{
@@ -144,52 +229,57 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
         align-items: center;
         gap: 5px;
         padding: 3px 9px;
-        border-radius: 4px;
-        font-size: 0.75rem;
-        font-weight: 500;
+        border-radius: 999px;
+        font-size: 0.72rem;
+        font-weight: 600;
         border: 1px solid {t["border"]};
         background-color: {t["surface_alt"]};
         color: {t["text"]};
+        letter-spacing: 0.01em;
     }}
 
     .rc-pill-readonly {{
         background-color: {t["success_bg"]};
         color: {t["success"]};
-        border-color: {t["border"]};
-        font-weight: 600;
+        border-color: rgba(34, 197, 94, 0.35);
     }}
 
     .rc-pill-warn {{
         background-color: {t["warning_bg"]};
         color: {t["warning"]};
+        border-color: rgba(245, 158, 11, 0.35);
     }}
 
     .rc-pill-danger {{
         background-color: {t["danger_bg"]};
         color: {t["danger"]};
+        border-color: rgba(239, 68, 68, 0.35);
     }}
 
     .rc-pill-info {{
         background-color: {t["accent_soft"]};
         color: {t["accent"]};
+        border-color: rgba(56, 189, 248, 0.35);
     }}
 
-    /* Section & page headers */
+    /* Page header */
     .rc-page-header {{
         display: flex;
+        flex-wrap: wrap;
         align-items: baseline;
         justify-content: space-between;
+        gap: 8px;
         border-bottom: 1px solid {t["border"]};
-        padding-bottom: 8px;
+        padding-bottom: 10px;
         margin-bottom: 14px;
     }}
 
     .rc-page-title {{
-        font-size: 1.25rem;
+        font-size: 1.32rem;
         font-weight: 600;
         color: {t["text"]};
         margin: 0;
-        letter-spacing: -0.01em;
+        letter-spacing: -0.02em;
     }}
 
     .rc-page-sub {{
@@ -203,13 +293,16 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
         grid-template-columns: repeat(5, minmax(0, 1fr));
         background-color: {t["surface"]};
         border: 1px solid {t["border"]};
-        border-radius: 6px;
+        border-radius: 8px;
         margin-bottom: 16px;
+        overflow: hidden;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
     }}
 
     .rc-kpi-cell {{
-        padding: 12px 16px;
+        padding: 13px 16px;
         border-right: 1px solid {t["border"]};
+        min-width: 0;
     }}
 
     .rc-kpi-cell:last-child {{
@@ -217,35 +310,37 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
     }}
 
     .rc-kpi-label {{
-        font-size: 0.74rem;
-        font-weight: 500;
+        font-size: 0.7rem;
+        font-weight: 600;
         color: {t["text_muted"]};
         text-transform: uppercase;
-        letter-spacing: 0.04em;
-        margin-bottom: 4px;
+        letter-spacing: 0.05em;
+        margin-bottom: 5px;
     }}
 
     .rc-kpi-value {{
         font-size: 1.25rem;
-        font-weight: 600;
+        font-weight: 700;
         color: {t["text"]};
         font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
     }}
 
     .rc-kpi-sub {{
-        font-size: 0.75rem;
+        font-size: 0.74rem;
         color: {t["text_muted"]};
-        margin-top: 2px;
+        margin-top: 3px;
     }}
 
-    /* Structured panel (replaces floating card sprawl) */
+    /* Structured panel */
     .rc-panel {{
         background-color: {t["surface"]};
         border: 1px solid {t["border"]};
-        border-radius: 6px;
-        padding: 14px 16px;
+        border-radius: 8px;
+        padding: 15px 18px;
         margin-bottom: 14px;
         overflow-wrap: anywhere;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
     }}
 
     .rc-panel-title {{
@@ -254,11 +349,11 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        font-size: 0.88rem;
+        font-size: 0.9rem;
         font-weight: 600;
         color: {t["text"]};
         margin-bottom: 10px;
-        padding-bottom: 6px;
+        padding-bottom: 8px;
         border-bottom: 1px solid {t["border"]};
     }}
 
@@ -266,8 +361,8 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
         display: flex;
         justify-content: space-between;
         gap: 12px;
-        padding: 5px 0;
-        font-size: 0.83rem;
+        padding: 6px 0;
+        font-size: 0.82rem;
         border-bottom: 1px solid {t["surface_alt"]};
     }}
 
@@ -297,7 +392,7 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
         background-color: {t["surface_alt"]};
         border: 1px solid {t["border"]};
         border-radius: 6px;
-        padding: 8px 10px;
+        padding: 9px 11px;
         font-size: 0.8rem;
         min-width: 0;
     }}
@@ -315,10 +410,10 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
     }}
 
     .rc-step-num {{
-        font-size: 0.7rem;
+        font-size: 0.68rem;
         color: {t["text_muted"]};
         text-transform: uppercase;
-        letter-spacing: 0.04em;
+        letter-spacing: 0.05em;
     }}
 
     .rc-step-label {{
@@ -329,11 +424,12 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
     }}
 
     .rc-step-status {{
-        font-size: 0.72rem;
-        font-weight: 600;
+        font-size: 0.7rem;
+        font-weight: 700;
+        letter-spacing: 0.03em;
     }}
 
-    /* Visual causal chain (Anomaly -> Investigation -> Evidence -> Root Cause) */
+    /* Visual causal chain */
     .rc-causal-chain {{
         display: flex;
         flex-wrap: wrap;
@@ -354,7 +450,7 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
     }}
 
     .rc-causal-node-label {{
-        font-size: 0.7rem;
+        font-size: 0.69rem;
         font-weight: 600;
         text-transform: uppercase;
         letter-spacing: 0.05em;
@@ -365,49 +461,71 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
     .rc-causal-node-body {{
         font-size: 0.82rem;
         color: {t["text"]};
-        line-height: 1.4;
+        line-height: 1.45;
     }}
 
     .rc-causal-arrow {{
         display: flex;
         align-items: center;
-        color: {t["text_muted"]};
+        color: {t["accent"]};
         font-weight: 700;
         font-size: 1rem;
         padding: 0 2px;
     }}
 
-    /* Prominent safety gate banner */
+    /* Mandatory safety gate banner */
     .rc-safety-banner {{
         background-color: {t["danger_bg"]};
-        border: 1px solid {t["danger"]};
+        border: 1px solid rgba(239, 68, 68, 0.45);
         border-left: 4px solid {t["danger"]};
-        border-radius: 6px;
+        border-radius: 8px;
         padding: 12px 16px;
         margin-bottom: 14px;
         color: {t["text"]};
     }}
 
     .rc-safety-banner-title {{
-        font-size: 0.9rem;
+        font-size: 0.88rem;
         font-weight: 700;
         color: {t["danger"]};
-        letter-spacing: 0.02em;
+        letter-spacing: 0.03em;
         margin-bottom: 4px;
     }}
 
     .rc-safety-banner-meta {{
         font-size: 0.8rem;
         color: {t["text"]};
-        line-height: 1.45;
+        line-height: 1.5;
+    }}
+
+    /* Empty state */
+    .rc-empty-state {{
+        background-color: {t["surface"]};
+        border: 1px dashed {t["border"]};
+        border-radius: 8px;
+        padding: 28px 20px;
+        text-align: center;
+        margin: 12px 0;
+    }}
+
+    .rc-empty-title {{
+        font-size: 0.96rem;
+        font-weight: 600;
+        color: {t["text"]};
+        margin-bottom: 6px;
+    }}
+
+    .rc-empty-sub {{
+        font-size: 0.82rem;
+        color: {t["text_muted"]};
     }}
 
     /* Status & severity badges */
     .rc-badge {{
         display: inline-block;
         padding: 2px 8px;
-        border-radius: 4px;
-        font-size: 0.72rem;
+        border-radius: 999px;
+        font-size: 0.7rem;
         font-weight: 600;
         letter-spacing: 0.03em;
         border: 1px solid {t["border"]};
@@ -416,42 +534,74 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
     .rc-badge-low {{
         background-color: {t["success_bg"]};
         color: {t["success"]};
+        border-color: rgba(34, 197, 94, 0.35);
     }}
 
     .rc-badge-medium {{
         background-color: {t["warning_bg"]};
         color: {t["warning"]};
+        border-color: rgba(245, 158, 11, 0.35);
     }}
 
     .rc-badge-high, .rc-badge-critical {{
         background-color: {t["danger_bg"]};
         color: {t["danger"]};
+        border-color: rgba(239, 68, 68, 0.35);
     }}
 
-    /* Improved table & button readability */
-    .stDataFrame {{
-        font-size: 0.82rem;
+    .rc-badge-info {{
+        background-color: {t["accent_soft"]};
+        color: {t["accent"]};
+        border-color: rgba(56, 189, 248, 0.35);
     }}
 
-    .stButton > button {{
-        border-radius: 5px;
+    /* Buttons, tabs, dataframes & inputs */
+    .stButton > button, .stDownloadButton > button {{
+        border-radius: 6px;
         font-weight: 500;
         font-size: 0.82rem;
+        border: 1px solid {t["border"]};
+        transition: border-color 0.12s ease, background-color 0.12s ease;
     }}
 
-    section[data-testid="stSidebar"] .stRadio label p {{
-        font-size: 0.84rem;
-        line-height: 1.3;
+    .stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {{
+        background-color: {t["accent_secondary"]};
+        border-color: {t["accent"]};
+        color: #FFFFFF;
+    }}
+
+    .stDataFrame {{
+        font-size: 0.82rem;
+        border-radius: 6px;
+        overflow: hidden;
+    }}
+
+    .stTabs [data-baseweb="tab-list"] {{
+        gap: 6px;
+        border-bottom: 1px solid {t["border"]};
+    }}
+
+    .stTabs [data-baseweb="tab"] {{
+        font-size: 0.83rem;
+        font-weight: 500;
+        padding: 8px 14px;
+        border-radius: 6px 6px 0 0;
+    }}
+
+    div[data-testid="stExpander"] {{
+        background-color: {t["surface_alt"]};
+        border: 1px solid {t["border"]};
+        border-radius: 6px;
     }}
 
     .rc-log-box {{
-        background-color: {t["surface_alt"]};
+        background-color: {t["bg"]};
         border: 1px solid {t["border"]};
-        border-radius: 4px;
+        border-radius: 6px;
         padding: 10px 12px;
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        font-size: 0.78rem;
-        line-height: 1.5;
+        font-size: 0.77rem;
+        line-height: 1.55;
         color: {t["text"]};
         overflow-x: auto;
         white-space: pre-wrap;
@@ -486,6 +636,10 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
         .rc-topbar {{
             flex-direction: column;
             align-items: flex-start;
+        }}
+        .rc-brand-crumb, .rc-brand-sub {{
+            border-left: none;
+            padding-left: 0;
         }}
         .rc-causal-arrow {{
             display: none;

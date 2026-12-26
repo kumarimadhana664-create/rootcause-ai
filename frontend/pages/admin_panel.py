@@ -8,6 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from frontend.api_client import api_client
+from frontend.components.ui import render_empty_state, render_page_header
 
 
 def render_admin_dashboard(theme_mode: Literal["light", "dark"] = "dark") -> None:
@@ -16,14 +17,9 @@ def render_admin_dashboard(theme_mode: Literal["light", "dark"] = "dark") -> Non
         st.error("Access Denied — Administrator role is required to manage users.")
         return
 
-    st.markdown(
-        """
-        <div class="rc-page-header">
-            <h1 class="rc-page-title">Admin Dashboard</h1>
-            <span class="rc-page-sub">Manage user accounts, RBAC role assignments, and account activation</span>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    render_page_header(
+        "Admin Dashboard",
+        "Manage user accounts, RBAC role assignments, and account activation",
     )
 
     users = api_client.list_users()
@@ -64,14 +60,9 @@ def render_audit_logs(theme_mode: Literal["light", "dark"] = "dark") -> None:
         st.error("Access Denied — Engineer or Administrator role is required to view the audit trail.")
         return
 
-    st.markdown(
-        """
-        <div class="rc-page-header">
-            <h1 class="rc-page-title">Audit Trail</h1>
-            <span class="rc-page-sub">Immutable record of incidents, diagnoses, approval packages, human decisions, and security events</span>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    render_page_header(
+        "Audit Trail",
+        "Immutable record of incidents, diagnoses, approval packages, human decisions, and security events",
     )
 
     event_filter = st.selectbox(

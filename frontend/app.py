@@ -129,8 +129,18 @@ def _on_sidebar_nav_change() -> None:
 
 
 with st.sidebar:
-    st.markdown("**ROOTCAUSE AI**")
-    st.caption("Autonomous Incident Diagnosis")
+    st.markdown(
+        """
+        <div class="rc-sidebar-brand">
+            <span class="rc-brand-mark">RC</span>
+            <div>
+                <div class="rc-sidebar-title">ROOTCAUSE AI</div>
+                <div class="rc-sidebar-sub">Enterprise AIOps · READ-ONLY</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
     st.divider()
     current_idx = PAGES.index(active_page)
     selected_page = st.radio(
@@ -145,13 +155,27 @@ with st.sidebar:
         st.session_state["nav_page"] = selected_page
 
     st.divider()
-    st.caption(f"User: {auth_user.get('full_name', '')} ({role.upper()})")
-    st.caption(f"Mode: {str(settings.get('monitoring_mode', 'simulated')).upper()}")
-    st.caption(f"LLM: {settings.get('llm_provider', 'deterministic')}")
-    st.caption("Security: READ-ONLY (GET)")
+    mode_label = str(settings.get("monitoring_mode", "simulated")).upper()
+    llm_label = str(settings.get("llm_provider", "deterministic"))
+    st.markdown(
+        f"""
+        <div class="rc-sidebar-user">
+            <div style="font-weight:600;color:inherit;">{html.escape(str(auth_user.get('full_name', 'User')))}</div>
+            <div style="opacity:0.75;font-size:0.72rem;margin-bottom:4px;">{html.escape(str(auth_user.get('email', '')))}</div>
+            <div style="display:flex;flex-wrap:wrap;gap:4px;">
+                <span class="rc-pill rc-pill-info">{html.escape(role.upper())}</span>
+                <span class="rc-pill rc-pill-readonly">READ-ONLY</span>
+            </div>
+            <div style="margin-top:6px;opacity:0.75;font-size:0.71rem;">
+                Mode: {html.escape(mode_label)} · LLM: {html.escape(llm_label)}
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
     col_t, col_o = st.columns(2)
     with col_t:
-        if st.button("Theme", use_container_width=True):
+        if st.button("Light Mode" if theme_mode == "dark" else "Dark Mode", use_container_width=True):
             st.session_state["ui_theme"] = "light" if theme_mode == "dark" else "dark"
             st.rerun()
     with col_o:
@@ -171,7 +195,9 @@ alert_pill_class = "rc-pill-danger" if critical_count > 0 else ("rc-pill-warn" i
 env_escaped = html.escape(str(settings.get("environment", "development")))
 user_escaped = html.escape(str(auth_user.get("full_name", "User")))
 role_escaped = html.escape(role.upper())
+active_page_escaped = html.escape(active_page)
 source_label = "REAL (Prometheus)" if settings.get("monitoring_mode") == "prometheus" else "SIMULATED DEMO"
+source_pill_class = "rc-pill-readonly" if settings.get("monitoring_mode") == "prometheus" else "rc-pill-warn"
 
 st.markdown(
     f"""
@@ -179,13 +205,14 @@ st.markdown(
         <div class="rc-brand">
             <span class="rc-brand-mark">RC</span>
             <span class="rc-brand-title">ROOTCAUSE AI</span>
+            <span class="rc-brand-crumb">{active_page_escaped}</span>
             <span class="rc-brand-sub">Env: {env_escaped}</span>
         </div>
         <div class="rc-topbar-meta">
             <span class="rc-pill rc-pill-readonly">READ-ONLY</span>
-            <span class="rc-pill rc-pill-warn">{source_label}</span>
+            <span class="rc-pill {source_pill_class}">{source_label}</span>
             <span class="rc-pill {conn_pill_class}">{conn_label}</span>
-            <span class="rc-pill {alert_pill_class}">Active: {active_count} ({critical_count} Critical)</span>
+            <span class="rc-pill {alert_pill_class}">Active: {active_count} ({critical_count} Crit.)</span>
             <span class="rc-pill">{user_escaped} · {role_escaped}</span>
         </div>
     </div>

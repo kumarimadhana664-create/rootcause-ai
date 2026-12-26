@@ -7,19 +7,15 @@ from typing import Literal
 import streamlit as st
 
 from frontend.api_client import api_client
+from frontend.components.ui import render_page_header
 
 
 def render_profile_settings(theme_mode: Literal["light", "dark"] = "dark") -> None:
     user = st.session_state.get("auth_user") or {}
 
-    st.markdown(
-        """
-        <div class="rc-page-header">
-            <h1 class="rc-page-title">User Profile & Account Settings</h1>
-            <span class="rc-page-sub">Manage your account credentials, RBAC permissions, and display theme</span>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    render_page_header(
+        "User Profile & Account Settings",
+        "Manage your account credentials, RBAC permissions, and display theme",
     )
 
     c1, c2 = st.columns(2)

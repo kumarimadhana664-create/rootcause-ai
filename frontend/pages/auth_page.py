@@ -17,12 +17,16 @@ def render_auth_page(theme_mode: Literal["light", "dark"] = "dark") -> None:
     with center:
         st.markdown(
             """
-            <div class="rc-panel" style="margin-top: 2rem; text-align: center;">
-                <div class="rc-brand-mark" style="width:40px;height:40px;font-size:1rem;margin:0 auto 10px;">RC</div>
-                <h1 style="margin:0 0 4px;font-size:1.5rem;">ROOTCAUSE AI</h1>
-                <p style="margin:0;opacity:0.75;font-size:0.88rem;">
-                    Autonomous Multi-Agent Incident Detection &amp; Root-Cause Diagnosis (READ-ONLY)
+            <div class="rc-panel" style="margin-top: 2.5rem; text-align: center; padding: 24px 20px;">
+                <div class="rc-brand-mark" style="width:44px;height:44px;font-size:1.05rem;margin:0 auto 12px;border-radius:10px;">RC</div>
+                <h1 style="margin:0 0 6px;font-size:1.55rem;letter-spacing:-0.02em;">ROOTCAUSE AI</h1>
+                <p style="margin:0 0 10px;opacity:0.78;font-size:0.86rem;">
+                    Enterprise Multi-Agent Incident Detection &amp; Root-Cause Diagnosis
                 </p>
+                <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;">
+                    <span class="rc-pill rc-pill-readonly">READ-ONLY MONITORING</span>
+                    <span class="rc-pill rc-pill-info">HUMAN APPROVAL GATE</span>
+                </div>
             </div>
             """,
             unsafe_allow_html=True,

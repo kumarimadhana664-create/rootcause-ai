@@ -8,22 +8,21 @@ import pandas as pd
 import streamlit as st
 
 from frontend.api_client import api_client
+from frontend.components.ui import render_empty_state, render_page_header
 
 
-def render_reports(theme_mode: Literal["light", "dark"] = "light") -> None:
-    st.markdown(
-        """
-        <div class="rc-page-header">
-            <h1 class="rc-page-title">Diagnostic Reports & Export</h1>
-            <span class="rc-page-sub">Download audit-ready PDF incident reports and export full incident history as CSV</span>
-        </div>
-        """,
-        unsafe_allow_html=True,
+def render_reports(theme_mode: Literal["light", "dark"] = "dark") -> None:
+    render_page_header(
+        "Diagnostic Reports & Export",
+        "Download audit-ready PDF incident reports and export full incident history as CSV",
     )
 
     incidents = api_client.list_incidents()
     if not incidents:
-        st.info("No diagnostic reports are available yet. Run an incident investigation first.")
+        render_empty_state(
+            "No diagnostic reports available yet",
+            "Run an incident investigation from Main Dashboard to generate PDF and CSV reports.",
+        )
         return
 
     col1, col2 = st.columns([2.5, 1.0])

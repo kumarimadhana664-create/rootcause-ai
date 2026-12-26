@@ -84,10 +84,10 @@ def render_approval_centre(theme_mode: Literal["light", "dark"] = "dark") -> Non
     st.markdown(
         f"""
         <div class="rc-safety-banner">
-            <div class="rc-safety-banner-title">HUMAN APPROVAL REQUIRED</div>
+            <div class="rc-safety-banner-title">HUMAN APPROVAL REQUIRED — READ-ONLY SAFETY GATE</div>
             <div class="rc-safety-banner-meta">
-                <strong>NO INFRASTRUCTURE CHANGES HAVE BEEN APPLIED.</strong><br>
-                <strong>EXECUTION STATUS: NOT EXECUTED.</strong> (<code>{html.escape(exec_state)}</code>)
+                <strong>Human approval is required. RootCause AI does not execute remediation. No infrastructure changes have been applied.</strong><br>
+                Execution Status: <code>{html.escape(exec_state)}</code>
             </div>
         </div>
         """,
