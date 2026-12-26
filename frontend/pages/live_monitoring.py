@@ -1,9 +1,8 @@
-"""Page 2: Live Monitoring — real-time infrastructure and application telemetry charts."""
+"""Page 2: Live Monitoring — real-time read-only infrastructure and application telemetry charts."""
 
 from __future__ import annotations
 
 import html
-import time
 from typing import Literal
 
 import pandas as pd
@@ -16,54 +15,90 @@ from frontend.styles.theme import get_theme_tokens
 
 def render_live_monitoring(theme_mode: Literal["light", "dark"] = "light") -> None:
     t = get_theme_tokens(theme_mode)
+    user = st.session_state.get("auth_user") or {}
+    can_run = str(user.get("role", "viewer")).lower() in {"admin", "engineer"}
 
     st.markdown(
         """
         <div class="rc-page-header">
             <h1 class="rc-page-title">Live Monitoring</h1>
-            <span class="rc-page-sub">Continuous read-only telemetry across compute, network, API, and database tiers</span>
+            <span class="rc-page-sub">Continuous GET-only telemetry across compute, network, API, and database tiers</span>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    col_ctrl1, col_ctrl2, col_ctrl3, col_ctrl4 = st.columns([2.0, 1.0, 1.0, 1.0])
+    col_ctrl1, col_ctrl2, col_ctrl3 = st.columns([2.4, 1.0, 1.2])
     scenarios = api_client.list_scenarios()
-    scenario_ids = [s["id"] for s in scenarios["scenarios"]]
+    scenario_ids = [s["id"] for s in scenarios.get("scenarios", [])]
 
     with col_ctrl1:
         curr_sc = scenarios.get("current", "normal")
         idx = scenario_ids.index(curr_sc) if curr_sc in scenario_ids else 0
-        sel_sc = st.selectbox("Active Simulator Scenario", scenario_ids, index=idx, key="live_mon_sc")
+        sel_sc = st.selectbox(
+            "Active Simulator Scenario (SIMULATED)",
+            scenario_ids or ["normal"],
+            index=idx if scenario_ids else 0,
+            key="live_mon_sc",
+            disabled=not can_run or not scenario_ids,
+        )
     with col_ctrl2:
         st.write("")
-        if st.button("Switch Scenario", use_container_width=True):
-            api_client.set_scenario(sel_sc)
-            st.rerun()
+        if st.button("Switch Scenario", use_container_width=True, disabled=not can_run or not scenario_ids):
+            resp = api_client.set_scenario(sel_sc)
+            if resp.get("error"):
+                st.error(str(resp["error"]))
+            else:
+                st.rerun()
     with col_ctrl3:
-        st.write("")
-        auto_stream = st.toggle("Auto-stream (3s)", value=False, key="live_auto_stream")
-    with col_ctrl4:
         st.write("")
         if st.button("Collect Sample Now", type="primary", use_container_width=True):
             st.session_state["live_advance_once"] = True
             st.rerun()
 
-    advance = st.session_state.pop("live_advance_once", False) or auto_stream
-    live = api_client.get_live_metrics(advance=advance)
-    latest = live["latest"]
-    history = live["history"]
+    if not can_run:
+        st.caption("Viewer role has read-only access. Sign in as Engineer or Admin to switch simulator scenarios.")
 
-    st.caption(
-        f"Data Source: **{live['data_source']}** | Prometheus: `{live.get('prometheus_status', 'disabled')}` | "
-        f"Last Sample: `{latest['timestamp']}`"
+    advance = st.session_state.pop("live_advance_once", False)
+    live = api_client.get_live_metrics(advance=advance)
+    if live.get("error"):
+        st.error(f"Monitoring error: {live['error']}")
+        return
+
+    latest = live.get("latest") or {}
+    history = live.get("history") or []
+    data_source = str(live.get("data_source", "SIMULATED"))
+    prom_status = str(live.get("prometheus_status", "disabled"))
+    unavailable = live.get("unavailable_metrics") or latest.get("unavailable_metrics") or []
+
+    src_badge = (
+        '<span class="rc-badge rc-badge-low">REAL (Prometheus GET-only)</span>'
+        if data_source == "REAL"
+        else '<span class="rc-badge rc-badge-medium">SIMULATED TELEMETRY</span>'
     )
+    st.markdown(
+        f"""
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px;">
+            <span class="rc-pill rc-pill-readonly">GET-ONLY READ-ONLY</span>
+            {src_badge}
+            <span class="rc-pill">Prometheus: {html.escape(prom_status)}</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.caption(f"Last Sample Timestamp: `{latest.get('timestamp', 'N/A')}`")
+
+    if unavailable:
+        st.warning(
+            f"**Missing / Unavailable Metrics** (displayed as `N/A`, never treated as zero): "
+            f"`{', '.join(unavailable)}`"
+        )
 
     def _fmt(v, suffix: str = "", digits: int = 1) -> str:
         return "N/A" if v is None else html.escape(f"{float(v):.{digits}f}{suffix}")
 
-    active_conn = html.escape(str(latest.get("db_active_connections")))
-    max_conn = html.escape(str(latest.get("db_max_connections")))
+    active_conn = "N/A" if latest.get("db_active_connections") is None else html.escape(str(latest.get("db_active_connections")))
+    max_conn = "N/A" if latest.get("db_max_connections") is None else html.escape(str(latest.get("db_max_connections")))
 
     # Compact summary metrics
     st.markdown(
@@ -175,7 +210,3 @@ def render_live_monitoring(theme_mode: Literal["light", "dark"] = "light") -> No
     else:
         st.caption("No log entries available from current data source.")
     st.markdown("</div>", unsafe_allow_html=True)
-
-    if auto_stream:
-        time.sleep(3)
-        st.rerun()

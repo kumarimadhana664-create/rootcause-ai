@@ -21,22 +21,42 @@ def render_ai_agents(theme_mode: Literal["light", "dark"] = "light") -> None:
         unsafe_allow_html=True,
     )
 
+    user = st.session_state.get("auth_user") or {}
+    can_run = str(user.get("role", "viewer")).lower() in {"admin", "engineer"}
+
     col1, col2 = st.columns([2.2, 1.0])
     scenarios = api_client.list_scenarios()
     scenario_ids = [s["id"] for s in scenarios["scenarios"]]
     with col1:
         curr_sc = scenarios.get("current", "normal")
         idx = scenario_ids.index(curr_sc) if curr_sc in scenario_ids else 0
-        chosen_sc = st.selectbox("Scenario for Workflow Execution", scenario_ids, index=idx, key="agents_sc_select")
+        chosen_sc = st.selectbox(
+            "Scenario for Workflow Execution (SIMULATED)",
+            scenario_ids,
+            index=idx,
+            key="agents_sc_select",
+            disabled=not can_run or not scenario_ids,
+        )
     with col2:
         st.write("")
-        if st.button("Execute Agent Pipeline", type="primary", use_container_width=True):
+        if st.button(
+            "Execute Agent Pipeline",
+            type="primary",
+            use_container_width=True,
+            disabled=not can_run or not scenario_ids,
+        ):
             with st.spinner("Running Monitoring -> Anomaly -> Investigation -> Root Cause -> Evidence..."):
                 res = api_client.run_workflow(scenario=chosen_sc)
-            st.session_state["last_workflow_run"] = res
-            if res.get("incident"):
-                st.session_state["selected_incident_id"] = res["incident"]["incident_id"]
-            st.rerun()
+            if res.get("error"):
+                st.error(str(res["error"]))
+            else:
+                st.session_state["last_workflow_run"] = res
+                if res.get("incident"):
+                    st.session_state["selected_incident_id"] = res["incident"]["incident_id"]
+                st.rerun()
+
+    if not can_run:
+        st.caption("Viewer role has read-only access. Sign in as Engineer or Admin to run the agent pipeline.")
 
     # Show latest run in session or load most recent runs from SQLite
     runs = api_client.list_agent_runs(limit=50)

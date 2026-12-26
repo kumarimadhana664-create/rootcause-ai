@@ -26,17 +26,25 @@ def render_root_cause_analysis(theme_mode: Literal["light", "dark"] = "light") -
         unsafe_allow_html=True,
     )
 
+    user = st.session_state.get("auth_user") or {}
+    can_run = str(user.get("role", "viewer")).lower() in {"admin", "engineer"}
+
     incidents = api_client.list_incidents()
     if not incidents:
         st.info(
-            "No investigated incidents available yet. Run the flagship demonstration or select a scenario below."
+            "No investigated incidents available yet. Run the flagship demonstration or select a scenario from Main Dashboard."
         )
-        if st.button("Run Flagship Demo (Database Connection Pool Exhaustion)", type="primary"):
-            with st.spinner("Running multi-agent investigation..."):
-                res = api_client.run_workflow(scenario="db_connection_exhaustion")
-            if res.get("incident"):
-                st.session_state["selected_incident_id"] = res["incident"]["incident_id"]
-            st.rerun()
+        if can_run:
+            if st.button("Run Flagship Demo (Database Connection Pool Exhaustion)", type="primary"):
+                with st.spinner("Running multi-agent investigation..."):
+                    res = api_client.run_workflow(scenario="db_connection_exhaustion")
+                if res.get("error"):
+                    st.error(str(res["error"]))
+                elif res.get("incident"):
+                    st.session_state["selected_incident_id"] = res["incident"]["incident_id"]
+                    st.rerun()
+        else:
+            st.caption("Viewer role has read-only access. Sign in as Engineer or Admin to run investigations.")
         return
 
     ids = [inc["incident_id"] for inc in incidents]
@@ -111,6 +119,45 @@ def render_root_cause_analysis(theme_mode: Literal["light", "dark"] = "light") -
                 <div class="rc-kpi-label">Telemetry Source</div>
                 <div class="rc-kpi-value" style="font-size:1.0rem;">{html.escape(str(inc["data_source"]))}</div>
                 <div class="rc-kpi-sub">READ-ONLY Verified</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # Visual Causal Chain: Anomaly -> Investigation -> Evidence -> Root Cause
+    anom_summary = ", ".join(
+        f"{a['metric_name']} ({a['observed_value']}{a['unit']})" for a in inc.get("anomalies", [])[:3]
+    ) or inc.get("detected_abnormal_signal", "Anomaly detected")
+    inv_summary = (inc.get("investigation_summary") or "Logs, events, and dependencies correlated.")[:180]
+    ev_items = inc.get("confirmed_observations") or inc.get("supporting_evidence", [])
+    ev_summary = f"{len(ev_items)} confirmed observation(s)" + (f": {ev_items[0][:120]}" if ev_items else "")
+    rc_summary = str(inc.get("probable_root_cause", "Unknown"))
+
+    st.markdown(
+        f"""
+        <div class="rc-panel">
+            <div class="rc-panel-title">Causal Diagnosis Chain (Anomaly &rarr; Investigation &rarr; Evidence &rarr; Root Cause)</div>
+            <div class="rc-causal-chain">
+                <div class="rc-causal-node">
+                    <div class="rc-causal-node-label">1. Anomaly</div>
+                    <div class="rc-causal-node-body">{html.escape(anom_summary)}</div>
+                </div>
+                <div class="rc-causal-arrow">&rarr;</div>
+                <div class="rc-causal-node">
+                    <div class="rc-causal-node-label">2. Investigation</div>
+                    <div class="rc-causal-node-body">{html.escape(inv_summary)}</div>
+                </div>
+                <div class="rc-causal-arrow">&rarr;</div>
+                <div class="rc-causal-node">
+                    <div class="rc-causal-node-label">3. Confirmed Evidence</div>
+                    <div class="rc-causal-node-body">{html.escape(ev_summary)}</div>
+                </div>
+                <div class="rc-causal-arrow">&rarr;</div>
+                <div class="rc-causal-node" style="border-top-color:{conf_color};">
+                    <div class="rc-causal-node-label">4. Root Cause ({int(conf)}/100)</div>
+                    <div class="rc-causal-node-body">{html.escape(rc_summary)}</div>
+                </div>
             </div>
         </div>
         """,

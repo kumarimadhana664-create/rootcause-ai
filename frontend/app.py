@@ -35,6 +35,39 @@ from frontend.pages.validation_rollback import render_validation_rollback
 from frontend.styles.theme import inject_enterprise_css
 
 
+def sync_navigation_state(state: dict, allowed_pages: list[str], default_page: str = "Main Dashboard") -> str:
+    """Keep ``nav_page`` and ``sidebar_nav_radio`` synchronized across programmatic navigation.
+
+    Handles three cases cleanly:
+    1. A button requested navigation via ``pending_nav_page`` (applied before the radio renders).
+    2. A page directly set ``nav_page`` before calling ``st.rerun()``.
+    3. The current ``nav_page`` or ``sidebar_nav_radio`` is missing or unauthorized for this role.
+    """
+    pending = state.pop("pending_nav_page", None)
+    if pending and pending in allowed_pages:
+        state["nav_page"] = pending
+        state["sidebar_nav_radio"] = pending
+        return pending
+
+    current_nav = state.get("nav_page")
+    if current_nav not in allowed_pages:
+        current_nav = default_page if default_page in allowed_pages else allowed_pages[0]
+        state["nav_page"] = current_nav
+
+    # Always synchronize the radio widget state to nav_page before st.radio() renders,
+    # because Streamlit ignores `index=` once `key="sidebar_nav_radio"` exists in session_state.
+    if state.get("sidebar_nav_radio") != current_nav:
+        state["sidebar_nav_radio"] = current_nav
+    return current_nav
+
+
+def navigate_to(page: str) -> None:
+    """Programmatically navigate to another page and rerun safely."""
+    st.session_state["pending_nav_page"] = page
+    st.session_state["nav_page"] = page
+    st.rerun()
+
+
 st.set_page_config(
     page_title="ROOTCAUSE AI — Incident Detection & Diagnosis",
     layout="wide",
@@ -80,29 +113,36 @@ if role in {"admin", "engineer"}:
 if role == "admin":
     PAGES.append("Admin Dashboard")
 
-if "nav_page" not in st.session_state or st.session_state["nav_page"] not in PAGES:
-    st.session_state["nav_page"] = "Main Dashboard"
+# Synchronize nav_page & sidebar_nav_radio BEFORE creating the st.radio widget
+active_page = sync_navigation_state(st.session_state, PAGES)
 
 settings = api_client.get_settings()
 incidents = api_client.list_incidents()
 active_count = sum(1 for i in incidents if i.get("lifecycle_status", "active") != "resolved")
 critical_count = sum(1 for i in incidents if i["severity"] == "CRITICAL")
 
+
+def _on_sidebar_nav_change() -> None:
+    chosen = st.session_state.get("sidebar_nav_radio")
+    if chosen in PAGES:
+        st.session_state["nav_page"] = chosen
+
+
 with st.sidebar:
     st.markdown("**ROOTCAUSE AI**")
     st.caption("Autonomous Incident Diagnosis")
     st.divider()
-    current_idx = PAGES.index(st.session_state["nav_page"])
+    current_idx = PAGES.index(active_page)
     selected_page = st.radio(
         "Navigation",
         options=PAGES,
         index=current_idx,
         label_visibility="collapsed",
         key="sidebar_nav_radio",
+        on_change=_on_sidebar_nav_change,
     )
     if selected_page != st.session_state["nav_page"]:
         st.session_state["nav_page"] = selected_page
-        st.rerun()
 
     st.divider()
     st.caption(f"User: {auth_user.get('full_name', '')} ({role.upper()})")
@@ -119,6 +159,9 @@ with st.sidebar:
             api_client.logout()
             st.session_state.pop("auth_user", None)
             st.session_state.pop("auth_tokens", None)
+            st.session_state.pop("nav_page", None)
+            st.session_state.pop("sidebar_nav_radio", None)
+            st.session_state.pop("pending_nav_page", None)
             st.rerun()
 
 conn_label = "FastAPI Connected" if api_client.api_connected else "In-Process Engine"
@@ -182,8 +225,17 @@ elif page == "Performance Monitoring":
 elif page == "User Profile & Settings":
     render_profile_settings(theme_mode)
 elif page == "System Settings":
-    render_settings(theme_mode)
+    if role not in {"admin", "engineer"}:
+        st.error("Access denied: System Settings requires Engineer or Admin role.")
+    else:
+        render_settings(theme_mode)
 elif page == "Admin Dashboard":
-    render_admin_dashboard(theme_mode)
+    if role != "admin":
+        st.error("Access denied: Admin Dashboard requires Admin role.")
+    else:
+        render_admin_dashboard(theme_mode)
 elif page == "Audit Trail":
-    render_audit_logs(theme_mode)
+    if role not in {"admin", "engineer"}:
+        st.error("Access denied: Audit Trail requires Engineer or Admin role.")
+    else:
+        render_audit_logs(theme_mode)

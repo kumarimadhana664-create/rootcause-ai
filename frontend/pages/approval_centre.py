@@ -1,4 +1,4 @@
-"""Level 02 Page: Approval Centre — Human Approval Gate, 18-section package, PDF export & decision history."""
+"""Level 02 Page: Approval Centre — Mandatory Human Approval Gate & complete A–K package view."""
 
 from __future__ import annotations
 
@@ -12,6 +12,18 @@ from frontend.api_client import api_client
 from frontend.styles.theme import get_theme_tokens
 
 
+RISK_DIMENSION_KEYS = [
+    ("technical_risks", "1. Technical Risk"),
+    ("security_risks", "2. Security Risk"),
+    ("availability_risks", "3. Availability Risk"),
+    ("data_integrity_risks", "4. Data Integrity Risk"),
+    ("performance_impact", "5. Performance Impact"),
+    ("downtime_possibility", "6. Downtime Possibility"),
+    ("business_impact", "7. Business Impact"),
+    ("dependencies_and_prerequisites", "8. Dependencies & Prerequisites"),
+]
+
+
 def render_approval_centre(theme_mode: Literal["light", "dark"] = "dark") -> None:
     t = get_theme_tokens(theme_mode)
     user = st.session_state.get("auth_user") or {}
@@ -21,7 +33,7 @@ def render_approval_centre(theme_mode: Literal["light", "dark"] = "dark") -> Non
         """
         <div class="rc-page-header">
             <h1 class="rc-page-title">Approval Centre</h1>
-            <span class="rc-page-sub">Mandatory Human Approval Gate — review complete package, export PDF, and record decision</span>
+            <span class="rc-page-sub">Mandatory Human Approval Gate — complete Round 2 package review, PDF export, and audit history</span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -44,9 +56,15 @@ def render_approval_centre(theme_mode: Literal["light", "dark"] = "dark") -> Non
     pkg = api_client.get_approval_package(chosen_id)
     if not pkg:
         st.warning("Approval package not generated yet for this incident.")
-        if can_decide and st.button("Generate Approval Package", type="primary"):
-            api_client.generate_approval_package(chosen_id)
-            st.rerun()
+        if can_decide:
+            if st.button("Generate Approval Package", type="primary"):
+                generated = api_client.generate_approval_package(chosen_id)
+                if generated is None:
+                    st.error(api_client.last_error or "Failed to generate approval package.")
+                else:
+                    st.rerun()
+        else:
+            st.caption("Viewer role has read-only access. Sign in as Engineer or Admin to generate approval packages.")
         return
 
     with col_pdf:
@@ -61,20 +79,31 @@ def render_approval_centre(theme_mode: Literal["light", "dark"] = "dark") -> Non
                 use_container_width=True,
             )
 
-    # Highly visible mandatory human approval gate banner
-    st.error(
-        "**Human approval required. This platform does not execute remediation. "
-        "No infrastructure changes have been applied.** "
-        f"(`{pkg.get('execution_status', 'NOT_EXECUTED_HUMAN_APPROVAL_GATE_ACTIVE')}`)"
+    # Prominent Mandatory Safety Notice (exact wording required)
+    exec_state = str(pkg.get("execution_status", "NOT_EXECUTED_HUMAN_APPROVAL_GATE_ACTIVE"))
+    st.markdown(
+        f"""
+        <div class="rc-safety-banner">
+            <div class="rc-safety-banner-title">HUMAN APPROVAL REQUIRED</div>
+            <div class="rc-safety-banner-meta">
+                <strong>NO INFRASTRUCTURE CHANGES HAVE BEEN APPLIED.</strong><br>
+                <strong>EXECUTION STATUS: NOT EXECUTED.</strong> (<code>{html.escape(exec_state)}</code>)
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
-    status_val = pkg["approval_status"]
+    status_val = str(pkg["approval_status"])
     st_color = (
         t["success"]
         if "Approved" in status_val
         else (t["danger"] if status_val == "Rejected" else t["warning"])
     )
+    ra = pkg.get("risk_assessment", {})
+    overall_risk = str(ra.get("overall_risk_level", "UNKNOWN"))
 
+    # K. Current Approval Status & Package Summary Strip
     st.markdown(
         f"""
         <div class="rc-kpi-strip">
@@ -84,23 +113,23 @@ def render_approval_centre(theme_mode: Literal["light", "dark"] = "dark") -> Non
                 <div class="rc-kpi-sub">Version: v{int(pkg['recommendation_version'])}</div>
             </div>
             <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">Approval Status</div>
+                <div class="rc-kpi-label">Current Status (K)</div>
                 <div class="rc-kpi-value" style="color:{st_color};font-size:1.0rem;">{html.escape(status_val)}</div>
-                <div class="rc-kpi-sub">Human gate active</div>
+                <div class="rc-kpi-sub">Workflow stops here</div>
             </div>
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">Overall Risk</div>
-                <div class="rc-kpi-value">{html.escape(pkg['risk_assessment']['overall_risk_level'])}</div>
+                <div class="rc-kpi-value">{html.escape(overall_risk)}</div>
                 <div class="rc-kpi-sub">Confidence: {int(pkg['confidence_score'])}/100</div>
             </div>
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">Affected Services</div>
-                <div class="rc-kpi-value" style="font-size:1.0rem;">{html.escape(', '.join(pkg.get('affected_services', [])))}</div>
+                <div class="rc-kpi-value" style="font-size:0.95rem;">{html.escape(', '.join(pkg.get('affected_services', [])))}</div>
                 <div class="rc-kpi-sub">Source: {html.escape(pkg['data_source'])}</div>
             </div>
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">Execution State</div>
-                <div class="rc-kpi-value" style="font-size:0.9rem;">NO EXECUTION</div>
+                <div class="rc-kpi-value" style="color:{t['danger']};font-size:0.95rem;">NOT EXECUTED</div>
                 <div class="rc-kpi-sub">Advisory only</div>
             </div>
         </div>
@@ -108,10 +137,15 @@ def render_approval_centre(theme_mode: Literal["light", "dark"] = "dark") -> Non
         unsafe_allow_html=True,
     )
 
-    # Human decision controls (RBAC-enforced)
-    st.markdown('<div class="rc-panel"><div class="rc-panel-title">Submit Human Approval Decision</div>', unsafe_allow_html=True)
+    # Human Approval Decision Gate (RBAC-enforced)
+    st.markdown('<div class="rc-panel"><div class="rc-panel-title">Submit Human Approval Decision (Does Not Execute Infrastructure Changes)</div>', unsafe_allow_html=True)
     if not can_decide:
         st.caption("Viewer role has read-only access. Sign in as an Engineer or Admin to submit approval decisions.")
+    elif status_val != "Pending Approval":
+        st.info(
+            f"Package v{int(pkg['recommendation_version'])} is finalized as **{status_val}** (`NOT EXECUTED`). "
+            "Regenerate the package to create a new version if further review is needed."
+        )
     else:
         with st.form("rc_approval_decision_form"):
             decision_choice = st.radio(
@@ -133,57 +167,135 @@ def render_approval_centre(theme_mode: Literal["light", "dark"] = "dark") -> Non
                     st.error(str(res))
     st.markdown("</div>", unsafe_allow_html=True)
 
-    # Complete Package Details
-    tab_sum, tab_rec, tab_vr, tab_hist = st.tabs(
-        ["Package Summary & Diagnosis", "Recommendations & Risk", "Validation & Rollback", "Approval History & Audit"]
-    )
-    with tab_sum:
-        st.markdown(f"**Incident Summary:** {pkg['incident_summary']}")
-        st.markdown(f"**Root Cause Diagnosis:** {pkg['root_cause_diagnosis']}")
-        st.markdown(f"**Confidence:** {pkg['confidence_score']}/100 — {pkg['confidence_explanation']}")
-        st.markdown("**Supporting Evidence:**")
-        for ev in pkg.get("supporting_evidence", []):
-            st.markdown(f"- {ev}")
-        st.markdown("**Dependencies:**")
-        for dep in pkg.get("dependencies", []):
-            st.markdown(f"- {dep}")
+    # Complete A–K Approval Package View (structured, all visible together)
+    st.markdown('<div class="rc-panel"><div class="rc-panel-title">A. Incident Summary</div>', unsafe_allow_html=True)
+    st.markdown(f"**Summary:** {pkg.get('incident_summary', '')}")
+    det = pkg.get("detection_info", {})
+    if det:
+        st.caption(
+            f"Detected: `{det.get('incident_timestamp', '')[:19]}` | "
+            f"Severity: **{det.get('severity', '')}** | "
+            f"Observed: `{det.get('observed_metric', '')}` | "
+            f"Baseline: `{det.get('expected_baseline', '')}` | "
+            f"Data Source: **{det.get('data_source', pkg.get('data_source', ''))}**"
+        )
+    st.markdown("</div>", unsafe_allow_html=True)
 
-    with tab_rec:
-        for r in pkg.get("recommendations", []):
-            st.markdown(f"#### [{r['priority']}] {r['title']} (Risk: {r['risk_level']})")
-            st.write(r["proposed_action"])
-            st.caption(f"Expected Outcome: {r['expected_outcome']}")
-        st.markdown(f"**Business Impact:** {pkg.get('business_impact_summary', '')}")
-        st.markdown(f"**Technical Impact:** {pkg.get('technical_impact_summary', '')}")
-
-    with tab_vr:
-        st.markdown("**Validation Steps:**")
-        for s in pkg.get("validation_plan", {}).get("validation_steps", []):
-            st.markdown(f"- {s}")
-        st.markdown("**Rollback Steps:**")
-        for s in pkg.get("rollback_plan", {}).get("rollback_steps", []):
-            st.markdown(f"- {s}")
-        st.warning(pkg.get("rollback_plan", {}).get("guarantee_disclaimer", ""))
-
-    with tab_hist:
-        st.caption(pkg.get("audit_trail_summary", ""))
-        history = pkg.get("decision_history", [])
-        if history:
-            df_hist = pd.DataFrame(
-                [
-                    {
-                        "Decision ID": d["decision_id"],
-                        "Timestamp": d["timestamp"][:19],
-                        "Version": f"v{d['recommendation_version']}",
-                        "Previous": d["previous_status"],
-                        "Decision": d["new_status"],
-                        "Approver": f"{d['approver_name']} ({d['approver_role']})",
-                        "Comments": d["comments"],
-                        "Execution Notice": d["execution_blocked_notice"],
-                    }
-                    for d in reversed(history)
-                ]
-            )
-            st.dataframe(df_hist, use_container_width=True, hide_index=True)
+    col_bc1, col_bc2 = st.columns(2)
+    with col_bc1:
+        st.markdown('<div class="rc-panel"><div class="rc-panel-title">B. Root Cause Diagnosis</div>', unsafe_allow_html=True)
+        st.write(pkg.get("root_cause_diagnosis", ""))
+        st.markdown(f"**Confidence:** {int(pkg.get('confidence_score', 0))}/100")
+        st.caption(pkg.get("confidence_explanation", ""))
+        st.markdown("</div>", unsafe_allow_html=True)
+    with col_bc2:
+        st.markdown('<div class="rc-panel"><div class="rc-panel-title">C. Supporting Evidence</div>', unsafe_allow_html=True)
+        evs = pkg.get("supporting_evidence", [])
+        if evs:
+            for ev in evs:
+                st.markdown(f"- {ev}")
         else:
-            st.info("No human approval decisions recorded yet for this package.")
+            st.caption("No supporting evidence attached.")
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    st.markdown('<div class="rc-panel"><div class="rc-panel-title">D. Remediation Recommendations (NOT EXECUTED)</div>', unsafe_allow_html=True)
+    recs = pkg.get("recommendations", [])
+    if recs:
+        for r in recs:
+            st.markdown(
+                f"**`{r.get('recommendation_id', '')}` [{r.get('priority', '')}] {r.get('title', '')}** "
+                f"(Risk: `{r.get('risk_level', '')}` — *NOT EXECUTED*)"
+            )
+            st.markdown(f"- **Proposed Action:** {r.get('proposed_action', '')}")
+            st.markdown(f"- **Expected Outcome:** {r.get('expected_outcome', '')}")
+            if r.get("supporting_evidence_refs"):
+                st.caption(f"Evidence: {', '.join(r['supporting_evidence_refs'])}")
+    else:
+        st.caption("No recommendations available.")
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    st.markdown('<div class="rc-panel"><div class="rc-panel-title">E. Technical and Business Impact</div>', unsafe_allow_html=True)
+    st.markdown(f"**Technical Impact:** {pkg.get('technical_impact_summary', '')}")
+    st.markdown(f"**Business Impact:** {pkg.get('business_impact_summary', '')}")
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    st.markdown('<div class="rc-panel"><div class="rc-panel-title">F. Full Eight-Dimensional Risk Assessment</div>', unsafe_allow_html=True)
+    risk_rows = [
+        {
+            "Dimension": label,
+            "Severity": ra[key]["severity"],
+            "Reasoning": ra[key]["reasoning"],
+        }
+        for key, label in RISK_DIMENSION_KEYS
+        if ra.get(key)
+    ]
+    if risk_rows:
+        st.dataframe(pd.DataFrame(risk_rows), use_container_width=True, hide_index=True)
+    if ra.get("blast_radius"):
+        st.caption(f"**Blast Radius:** {ra['blast_radius']}")
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    col_gh1, col_gh2 = st.columns(2)
+    with col_gh1:
+        vp = pkg.get("validation_plan", {})
+        st.markdown('<div class="rc-panel"><div class="rc-panel-title">G. Validation Approach</div>', unsafe_allow_html=True)
+        for i, s in enumerate(vp.get("validation_steps", []), start=1):
+            st.markdown(f"{i}. {s}")
+        st.caption(f"Observation Period: {vp.get('observation_period', '15–30 minutes')}")
+        if vp.get("success_criteria"):
+            st.markdown("**Success Criteria:**")
+            for sc in vp["success_criteria"]:
+                st.markdown(f"- {sc}")
+        if vp.get("failure_criteria"):
+            st.markdown("**Failure Criteria:**")
+            for fc in vp["failure_criteria"]:
+                st.markdown(f"- {fc}")
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    with col_gh2:
+        rp = pkg.get("rollback_plan", {})
+        st.markdown('<div class="rc-panel"><div class="rc-panel-title">H. Rollback Plan</div>', unsafe_allow_html=True)
+        st.caption(f"Responsible Role: **{rp.get('responsible_role', 'On-Call SRE')}** | Recovery Time: **{rp.get('expected_recovery_time', '5–15 min')}**")
+        for i, s in enumerate(rp.get("rollback_steps", []), start=1):
+            st.markdown(f"{i}. {s}")
+        if rp.get("guarantee_disclaimer"):
+            st.warning(rp["guarantee_disclaimer"])
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    st.markdown('<div class="rc-panel"><div class="rc-panel-title">I. Dependencies and Prerequisites</div>', unsafe_allow_html=True)
+    deps = pkg.get("dependencies", [])
+    if deps:
+        for dep in deps:
+            st.markdown(f"- {dep}")
+    else:
+        st.caption("No dependencies listed.")
+    preconds = list(dict.fromkeys(p for r in recs for p in r.get("preconditions", [])))
+    if preconds:
+        st.markdown("**Preconditions:**")
+        for p in preconds:
+            st.markdown(f"- {p}")
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    st.markdown('<div class="rc-panel"><div class="rc-panel-title">J. Approval History & Audit Trail</div>', unsafe_allow_html=True)
+    st.caption(pkg.get("audit_trail_summary", ""))
+    history = pkg.get("decision_history", [])
+    if history:
+        df_hist = pd.DataFrame(
+            [
+                {
+                    "Decision ID": d["decision_id"],
+                    "Timestamp": d["timestamp"][:19],
+                    "Version": f"v{d['recommendation_version']}",
+                    "Previous": d["previous_status"],
+                    "Decision": d["new_status"],
+                    "Approver": f"{d['approver_name']} ({d['approver_role']})",
+                    "Comments": d["comments"],
+                    "Execution Notice": d["execution_blocked_notice"],
+                }
+                for d in reversed(history)
+            ]
+        )
+        st.dataframe(df_hist, use_container_width=True, hide_index=True)
+    else:
+        st.info("No human approval decisions recorded yet. Package remains at **Pending Approval**.")
+    st.markdown("</div>", unsafe_allow_html=True)

@@ -304,13 +304,15 @@ def get_live_metrics(
             return {
                 "data_source": sample.data_source.value,
                 "prometheus_status": prom_msg,
+                "prometheus_reachable": True,
+                "unavailable_metrics": sample.unavailable_metrics,
                 "latest": sample.model_dump(),
                 "history": [m.model_dump() for m in history],
                 "logs": [],
                 "events": [],
                 "service_health": [],
             }
-        prom_status = f"{prom_msg} -> fallback to SIMULATED"
+        prom_status = f"UNAVAILABLE — {prom_msg} (showing SIMULATED fallback explicitly labeled as SIMULATED)"
 
     if advance:
         latest = simulator.tick()
@@ -323,6 +325,8 @@ def get_live_metrics(
     return {
         "data_source": latest.data_source.value,
         "prometheus_status": prom_status,
+        "prometheus_reachable": False,
+        "unavailable_metrics": latest.unavailable_metrics,
         "scenario": latest.scenario,
         "latest": latest.model_dump(),
         "history": [m.model_dump() for m in history],

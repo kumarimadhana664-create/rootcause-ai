@@ -245,10 +245,16 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
         border-radius: 6px;
         padding: 14px 16px;
         margin-bottom: 14px;
+        overflow-wrap: anywhere;
     }}
 
     .rc-panel-title {{
-        font-size: 0.86rem;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 0.88rem;
         font-weight: 600;
         color: {t["text"]};
         margin-bottom: 10px;
@@ -259,6 +265,7 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
     .rc-kv-row {{
         display: flex;
         justify-content: space-between;
+        gap: 12px;
         padding: 5px 0;
         font-size: 0.83rem;
         border-bottom: 1px solid {t["surface_alt"]};
@@ -267,6 +274,7 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
     .rc-kv-key {{
         color: {t["text_muted"]};
         font-weight: 500;
+        flex-shrink: 0;
     }}
 
     .rc-kv-val {{
@@ -274,6 +282,166 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
         font-weight: 500;
         font-variant-numeric: tabular-nums;
         text-align: right;
+        overflow-wrap: anywhere;
+    }}
+
+    /* Round 2 workflow progress stepper */
+    .rc-stepper {{
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+        margin-bottom: 10px;
+    }}
+
+    .rc-step {{
+        background-color: {t["surface_alt"]};
+        border: 1px solid {t["border"]};
+        border-radius: 6px;
+        padding: 8px 10px;
+        font-size: 0.8rem;
+        min-width: 0;
+    }}
+
+    .rc-step-done {{
+        border-left: 3px solid {t["success"]};
+    }}
+
+    .rc-step-pending {{
+        border-left: 3px solid {t["warning"]};
+    }}
+
+    .rc-step-failed {{
+        border-left: 3px solid {t["danger"]};
+    }}
+
+    .rc-step-num {{
+        font-size: 0.7rem;
+        color: {t["text_muted"]};
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+    }}
+
+    .rc-step-label {{
+        font-weight: 600;
+        color: {t["text"]};
+        margin: 2px 0;
+        overflow-wrap: anywhere;
+    }}
+
+    .rc-step-status {{
+        font-size: 0.72rem;
+        font-weight: 600;
+    }}
+
+    /* Visual causal chain (Anomaly -> Investigation -> Evidence -> Root Cause) */
+    .rc-causal-chain {{
+        display: flex;
+        flex-wrap: wrap;
+        align-items: stretch;
+        gap: 8px;
+        margin: 10px 0 14px 0;
+    }}
+
+    .rc-causal-node {{
+        flex: 1 1 160px;
+        background-color: {t["surface_alt"]};
+        border: 1px solid {t["border"]};
+        border-top: 3px solid {t["accent"]};
+        border-radius: 6px;
+        padding: 10px 12px;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }}
+
+    .rc-causal-node-label {{
+        font-size: 0.7rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: {t["text_muted"]};
+        margin-bottom: 4px;
+    }}
+
+    .rc-causal-node-body {{
+        font-size: 0.82rem;
+        color: {t["text"]};
+        line-height: 1.4;
+    }}
+
+    .rc-causal-arrow {{
+        display: flex;
+        align-items: center;
+        color: {t["text_muted"]};
+        font-weight: 700;
+        font-size: 1rem;
+        padding: 0 2px;
+    }}
+
+    /* Prominent safety gate banner */
+    .rc-safety-banner {{
+        background-color: {t["danger_bg"]};
+        border: 1px solid {t["danger"]};
+        border-left: 4px solid {t["danger"]};
+        border-radius: 6px;
+        padding: 12px 16px;
+        margin-bottom: 14px;
+        color: {t["text"]};
+    }}
+
+    .rc-safety-banner-title {{
+        font-size: 0.9rem;
+        font-weight: 700;
+        color: {t["danger"]};
+        letter-spacing: 0.02em;
+        margin-bottom: 4px;
+    }}
+
+    .rc-safety-banner-meta {{
+        font-size: 0.8rem;
+        color: {t["text"]};
+        line-height: 1.45;
+    }}
+
+    /* Status & severity badges */
+    .rc-badge {{
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 4px;
+        font-size: 0.72rem;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        border: 1px solid {t["border"]};
+    }}
+
+    .rc-badge-low {{
+        background-color: {t["success_bg"]};
+        color: {t["success"]};
+    }}
+
+    .rc-badge-medium {{
+        background-color: {t["warning_bg"]};
+        color: {t["warning"]};
+    }}
+
+    .rc-badge-high, .rc-badge-critical {{
+        background-color: {t["danger_bg"]};
+        color: {t["danger"]};
+    }}
+
+    /* Improved table & button readability */
+    .stDataFrame {{
+        font-size: 0.82rem;
+    }}
+
+    .stButton > button {{
+        border-radius: 5px;
+        font-weight: 500;
+        font-size: 0.82rem;
+    }}
+
+    section[data-testid="stSidebar"] .stRadio label p {{
+        font-size: 0.84rem;
+        line-height: 1.3;
     }}
 
     .rc-log-box {{
@@ -286,19 +454,29 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
         line-height: 1.5;
         color: {t["text"]};
         overflow-x: auto;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
     }}
 
     @media (max-width: 960px) {{
         .rc-kpi-strip {{
             grid-template-columns: repeat(2, minmax(0, 1fr));
         }}
+        .rc-stepper {{
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }}
         .rc-kpi-cell {{
             border-bottom: 1px solid {t["border"]};
+        }}
+        .rc-page-header {{
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 4px;
         }}
     }}
 
     @media (max-width: 600px) {{
-        .rc-kpi-strip {{
+        .rc-kpi-strip, .rc-stepper {{
             grid-template-columns: 1fr;
         }}
         .rc-kpi-cell {{
@@ -308,6 +486,9 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "light") -> str:
         .rc-topbar {{
             flex-direction: column;
             align-items: flex-start;
+        }}
+        .rc-causal-arrow {{
+            display: none;
         }}
     }}
     </style>

@@ -21,11 +21,19 @@ def render_settings(theme_mode: Literal["light", "dark"] = "light") -> None:
     )
 
     cfg = api_client.get_settings()
+    if cfg.get("error"):
+        st.error(f"Could not load settings: {cfg['error']}")
+        return
+
+    user = st.session_state.get("auth_user") or {}
+    can_write = str(user.get("role", "viewer")).lower() == "admin"
 
     st.info(
         "READ-ONLY SECURITY POLICY ACTIVE: External monitoring integrations are strictly restricted to HTTP GET requests. "
         "API credentials are masked and never exposed to frontend logs or browser state."
     )
+    if not can_write:
+        st.warning("Read-only view: Only **Admin** users can modify system settings or test external integrations.")
 
     with st.form("rootcause_settings_form"):
         c1, c2 = st.columns(2)
@@ -75,8 +83,8 @@ def render_settings(theme_mode: Literal["light", "dark"] = "light") -> None:
                 index=0 if cfg.get("ui_theme", "light") == "light" else 1,
             )
 
-        submitted = st.form_submit_button("Save Settings", type="primary")
-        if submitted:
+        submitted = st.form_submit_button("Save Settings", type="primary", disabled=not can_write)
+        if submitted and can_write:
             patch = {
                 "environment": environment,
                 "monitoring_mode": monitoring_mode,
@@ -91,14 +99,19 @@ def render_settings(theme_mode: Literal["light", "dark"] = "light") -> None:
             if new_api_key.strip():
                 patch["llm_api_key"] = new_api_key.strip()
             updated = api_client.update_settings(patch)
-            st.session_state["ui_theme"] = updated.get("ui_theme", "light")
-            st.success("Settings updated safely.")
-            st.rerun()
+            if updated.get("error"):
+                st.error(f"Failed to save settings: {updated['error']}")
+            else:
+                st.session_state["ui_theme"] = updated.get("ui_theme", "light")
+                st.success("Settings updated safely.")
+                st.rerun()
 
     st.markdown('<div class="rc-panel"><div class="rc-panel-title">Prometheus Read-Only Connectivity Check</div>', unsafe_allow_html=True)
-    if st.button("Test Prometheus GET Endpoint"):
+    if st.button("Test Prometheus GET Endpoint", disabled=not can_write):
         res = api_client.test_prometheus(cfg.get("prometheus_url", "http://localhost:9090"))
-        if res.get("reachable"):
+        if res.get("error"):
+            st.error(f"Permission or request error: {res['error']}")
+        elif res.get("reachable"):
             st.success(f"{res['message']} (Method: {res['method_used']})")
         else:
             st.warning(f"{res['message']} — Simulator fallback remains active.")

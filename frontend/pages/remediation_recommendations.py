@@ -14,12 +14,14 @@ from frontend.styles.theme import get_theme_tokens
 
 def render_remediation_recommendations(theme_mode: Literal["light", "dark"] = "dark") -> None:
     t = get_theme_tokens(theme_mode)
+    user = st.session_state.get("auth_user") or {}
+    can_generate = str(user.get("role", "viewer")).lower() in {"admin", "engineer"}
 
     st.markdown(
         """
         <div class="rc-page-header">
             <h1 class="rc-page-title">Remediation Recommendations</h1>
-            <span class="rc-page-sub">Evidence-linked corrective actions, risk levels, and technical/business impact (advisory only)</span>
+            <span class="rc-page-sub">Evidence-linked corrective actions, impact, dependencies, and risks (advisory only — NOT executed)</span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -39,70 +41,111 @@ def render_remediation_recommendations(theme_mode: Literal["light", "dark"] = "d
     pkg = api_client.get_approval_package(chosen_id)
     if not pkg:
         st.warning("No remediation package generated for this incident yet.")
-        if st.button("Generate Level 2 Remediation & Approval Package", type="primary"):
-            pkg = api_client.generate_approval_package(chosen_id)
-            st.rerun()
+        if can_generate:
+            if st.button("Generate Level 2 Remediation & Approval Package", type="primary"):
+                generated = api_client.generate_approval_package(chosen_id)
+                if generated is None:
+                    st.error(api_client.last_error or "Failed to generate remediation package.")
+                else:
+                    st.rerun()
+        else:
+            st.caption("Viewer role has read-only access. Sign in as Engineer or Admin to generate packages.")
         return
 
-    st.info(f"**{pkg.get('human_approval_banner', 'HUMAN APPROVAL REQUIRED – NO CHANGES HAVE BEEN APPLIED.')}**")
+    st.markdown(
+        f"""
+        <div class="rc-safety-banner">
+            <div class="rc-safety-banner-title">HUMAN APPROVAL REQUIRED — NOT EXECUTED</div>
+            <div class="rc-safety-banner-meta">
+                {html.escape(pkg.get('human_approval_banner', 'No infrastructure changes have been applied.'))}<br>
+                Execution Status: <code>{html.escape(pkg.get('execution_status', 'NOT_EXECUTED_HUMAN_APPROVAL_GATE_ACTIVE'))}</code>
+                &nbsp;|&nbsp; Linked Incident: <code>{html.escape(chosen_id)}</code>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     recs = pkg.get("recommendations", [])
     for idx_r, rec in enumerate(recs, start=1):
-        risk = rec.get("risk_level", "MEDIUM")
-        risk_color = t["danger"] if risk in {"CRITICAL", "HIGH"} else (t["warning"] if risk == "MEDIUM" else t["success"])
+        risk = str(rec.get("risk_level", "MEDIUM")).upper()
+        badge_cls = f"rc-badge-{risk.lower()}" if risk in {"LOW", "MEDIUM", "HIGH", "CRITICAL"} else "rc-badge-medium"
+        rec_id = rec.get("recommendation_id", f"REC-{idx_r}")
         st.markdown(
             f"""
             <div class="rc-panel">
                 <div class="rc-panel-title">
-                    Recommendation #{idx_r} [{html.escape(rec['priority'])}] — {html.escape(rec['title'])}
-                    <span style="float:right;color:{risk_color};">Risk: {html.escape(risk)}</span>
+                    <span>#{idx_r} &nbsp;<code>{html.escape(str(rec_id))}</code> &nbsp;[{html.escape(str(rec.get('priority', 'P1')))}] — {html.escape(str(rec.get('title', '')))}</span>
+                    <span class="rc-badge {badge_cls}">Risk: {html.escape(risk)}</span>
                 </div>
+                <div class="rc-kv-row"><span class="rc-kv-key">Execution State</span><span class="rc-kv-val" style="color:{t['danger']};font-weight:600;">NOT EXECUTED (Advisory Only)</span></div>
+                <div class="rc-kv-row"><span class="rc-kv-key">Linked Incident</span><span class="rc-kv-val">{html.escape(chosen_id)} (v{int(rec.get('version', pkg.get('recommendation_version', 1)))})</span></div>
             """,
             unsafe_allow_html=True,
         )
-        st.markdown(f"**Problem Addressed:** {rec['problem_addressed']}")
-        st.markdown(f"**Proposed Corrective Action:** {rec['proposed_action']}")
-        st.markdown(f"**Technical Explanation:** {rec['technical_explanation']}")
+        st.markdown(f"**Proposed Action:** {rec.get('proposed_action', 'N/A')}")
+        st.markdown(f"**Reason for Recommendation:** {rec.get('problem_addressed', 'N/A')}")
         if rec.get("why_appropriate"):
             st.markdown(f"**Why Appropriate:** {rec['why_appropriate']}")
-        st.markdown(f"**Expected Outcome:** {rec['expected_outcome']}")
+
+        st.markdown(f"**Expected Technical Impact:** {rec.get('technical_explanation', 'N/A')} — *Outcome:* {rec.get('expected_outcome', 'N/A')}")
+        st.markdown(f"**Expected Business Impact:** {rec.get('business_impact', 'N/A')}")
+        st.markdown(f"**Operational Impact:** {rec.get('operational_impact', 'N/A')}")
+
         if rec.get("requires_manual_investigation"):
             st.warning("Manual investigation required — available evidence is insufficient for automated configuration recommendations.")
 
         c1, c2 = st.columns(2)
         with c1:
-            st.markdown(f"**Business Impact:** {rec['business_impact']}")
-            st.markdown(f"**Operational Impact:** {rec['operational_impact']}")
-            st.markdown("**Required Resources & Dependencies:**")
-            for dep in rec.get("required_resources", []):
-                st.markdown(f"- {dep}")
+            st.markdown("**Supporting Evidence:**")
+            refs = rec.get("supporting_evidence_refs", [])
+            if refs:
+                for ref in refs:
+                    st.markdown(f"- {ref}")
+            else:
+                st.caption("No explicit evidence references attached.")
+
+            st.markdown("**Dependencies & Required Resources:**")
+            deps = list(dict.fromkeys(list(rec.get("dependencies", [])) + list(rec.get("required_resources", []))))
+            if deps:
+                for dep in deps:
+                    st.markdown(f"- {dep}")
+            else:
+                st.caption("No dependencies listed.")
+
         with c2:
             st.markdown("**Potential Side Effects:**")
-            for se in rec.get("potential_side_effects", []):
-                st.markdown(f"- {se}")
+            side_effects = rec.get("potential_side_effects", [])
+            if side_effects:
+                for se in side_effects:
+                    st.markdown(f"- {se}")
+            else:
+                st.caption("None identified.")
+
             st.markdown("**Preconditions:**")
-            for pre in rec.get("preconditions", []):
-                st.markdown(f"- {pre}")
+            preconds = rec.get("preconditions", [])
+            if preconds:
+                for pre in preconds:
+                    st.markdown(f"- {pre}")
+            else:
+                st.caption("None specified.")
 
         with st.expander("Verified Facts, AI Hypotheses & Assumptions"):
-            st.markdown("**Verified Facts:**")
+            st.markdown("**Confirmed / Verified Facts:**")
             for f in rec.get("verified_facts", []):
                 st.markdown(f"- {f}")
-            st.markdown("**AI Hypotheses (Unverified):**")
+            st.markdown("**AI Hypotheses (Unverified — Not Confirmed Fact):**")
             for h in rec.get("ai_hypotheses", []):
                 st.markdown(f"- {h}")
             if rec.get("assumptions"):
                 st.markdown("**Assumptions:**")
                 for a in rec["assumptions"]:
                     st.markdown(f"- {a}")
-            st.markdown("**Linked Supporting Evidence:**")
-            for ref in rec.get("supporting_evidence_refs", []):
-                st.markdown(f"- {ref}")
         st.markdown("</div>", unsafe_allow_html=True)
 
     ra = pkg.get("risk_assessment", {})
     if ra:
-        st.markdown('<div class="rc-panel"><div class="rc-panel-title">8-Dimension Risk & Impact Assessment</div>', unsafe_allow_html=True)
+        st.markdown('<div class="rc-panel"><div class="rc-panel-title">8-Dimension Risk Summary</div>', unsafe_allow_html=True)
         dims = [
             ra.get("technical_risks"),
             ra.get("security_risks"),
@@ -114,7 +157,7 @@ def render_remediation_recommendations(theme_mode: Literal["light", "dark"] = "d
             ra.get("dependencies_and_prerequisites"),
         ]
         rows = [
-            {"Category": d["category"], "Severity": d["severity"], "Reasoning": d["reasoning"]}
+            {"Dimension": d["category"], "Severity": d["severity"], "Reasoning": d["reasoning"]}
             for d in dims
             if d
         ]
