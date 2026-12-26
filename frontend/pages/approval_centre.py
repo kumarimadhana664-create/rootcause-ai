@@ -220,6 +220,9 @@ def render_approval_centre(theme_mode: Literal["light", "dark"] = "dark") -> Non
     st.markdown("</div>", unsafe_allow_html=True)
 
     st.markdown('<div class="rc-panel"><div class="rc-panel-title">F. Full Eight-Dimensional Risk Assessment</div>', unsafe_allow_html=True)
+    risk_score = ra.get("overall_risk_score")
+    if risk_score is not None:
+        st.caption(f"**Overall Risk Score:** `{risk_score}/100` (**{overall_risk}**) — {ra.get('aggregation_formula', '')}")
     risk_rows = [
         {
             "Dimension": label,
@@ -254,8 +257,16 @@ def render_approval_centre(theme_mode: Literal["light", "dark"] = "dark") -> Non
 
     with col_gh2:
         rp = pkg.get("rollback_plan", {})
+        rb_app_label = "APPLICABLE" if rp.get("rollback_applicable", True) else "NOT APPLICABLE / ONE-WAY"
         st.markdown('<div class="rc-panel"><div class="rc-panel-title">H. Rollback Plan</div>', unsafe_allow_html=True)
-        st.caption(f"Responsible Role: **{rp.get('responsible_role', 'On-Call SRE')}** | Recovery Time: **{rp.get('expected_recovery_time', '5–15 min')}**")
+        st.caption(
+            f"Type: **`{rp.get('rollback_type', 'configuration_change')}`** | "
+            f"Rollback: **{rb_app_label}** | "
+            f"Responsible Role: **{rp.get('responsible_role', 'On-Call SRE')}** | "
+            f"Recovery Time: **{rp.get('expected_recovery_time', '5–15 min')}**"
+        )
+        if rp.get("applicability_reason"):
+            st.caption(rp["applicability_reason"])
         for i, s in enumerate(rp.get("rollback_steps", []), start=1):
             st.markdown(f"{i}. {s}")
         if rp.get("guarantee_disclaimer"):

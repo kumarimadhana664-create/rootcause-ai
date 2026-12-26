@@ -75,13 +75,15 @@ def render_risk_assessment(theme_mode: Literal["light", "dark"] = "dark") -> Non
     o_color = t["danger"] if overall_agg in {"CRITICAL", "HIGH"} else (t["warning"] if overall_agg == "MEDIUM" else t["success"])
 
     # Aggregate Overview Strip
+    agg_score = ra.get("overall_risk_score")
+    score_display = f"{agg_score}/100" if agg_score is not None else "N/A"
     st.markdown(
         f"""
         <div class="rc-kpi-strip">
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">Overall Risk Level</div>
                 <div class="rc-kpi-value" style="color:{o_color};">{html.escape(overall_agg)}</div>
-                <div class="rc-kpi-sub">Evidence-based assessment</div>
+                <div class="rc-kpi-sub">Score: {html.escape(score_display)} (8-dim formula)</div>
             </div>
             <div class="rc-kpi-cell">
                 <div class="rc-kpi-label">Dimensions Evaluated</div>
@@ -107,6 +109,8 @@ def render_risk_assessment(theme_mode: Literal["light", "dark"] = "dark") -> Non
         """,
         unsafe_allow_html=True,
     )
+    if ra.get("aggregation_formula"):
+        st.caption(f"**Aggregation Formula:** {ra['aggregation_formula']}")
 
     if ra.get("uncertain"):
         st.warning(f"**Uncertain Assessment — Manual Review Required:** {ra.get('uncertainty_reason', '')}")

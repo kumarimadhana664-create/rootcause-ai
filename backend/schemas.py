@@ -344,6 +344,8 @@ class RecommendationRiskAssessment(BaseModel):
     recommendation_id: str
     recommendation_title: str
     overall_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    overall_risk_score: float = Field(default=0.0, ge=0.0, le=100.0)
+    aggregation_formula: str = ""
     uncertain: bool = False
     uncertainty_reason: str = ""
     blast_radius: str = ""
@@ -360,6 +362,8 @@ class RecommendationRiskAssessment(BaseModel):
 
 class RiskAssessment(BaseModel):
     overall_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    overall_risk_score: float = Field(default=0.0, ge=0.0, le=100.0)
+    aggregation_formula: str = ""
     uncertain: bool = False
     uncertainty_reason: str = ""
     blast_radius: str = ""
@@ -390,6 +394,9 @@ class ValidationPlan(BaseModel):
 
 
 class RollbackPlan(BaseModel):
+    rollback_applicable: bool = True
+    rollback_type: str = "configuration_change"
+    applicability_reason: str = ""
     trigger_conditions: list[str] = Field(default_factory=list)
     artifact_to_restore: str = "Verify active release/config SHA before applying change"
     rollback_steps: list[str] = Field(default_factory=list)

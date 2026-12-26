@@ -96,7 +96,7 @@ def render_validation_rollback(theme_mode: Literal["light", "dark"] = "dark") ->
         if vp.get("has_estimated_thresholds"):
             st.warning("Some thresholds are proposed estimates requiring human review due to missing baseline history.")
 
-        st.markdown("**Threshold Sources:**")
+        st.markdown("**Threshold Sources & Calculation:**")
         ts_list = vp.get("threshold_sources", [])
         if ts_list:
             st.dataframe(
@@ -104,9 +104,11 @@ def render_validation_rollback(theme_mode: Literal["light", "dark"] = "dark") ->
                     [
                         {
                             "Metric": ts.get("metric", ""),
+                            "Direction": ts.get("direction", "lower_is_better"),
                             "Success": ts.get("success_threshold", ""),
                             "Failure": ts.get("failure_threshold", ""),
                             "Source": ts.get("data_source", ""),
+                            "Calculation": ts.get("calculation", ""),
                         }
                         for ts in ts_list
                     ]
@@ -142,7 +144,11 @@ def render_validation_rollback(theme_mode: Literal["light", "dark"] = "dark") ->
         st.markdown("</div>", unsafe_allow_html=True)
 
     with col_r:
-        st.markdown('<div class="rc-panel"><div class="rc-panel-title"><span>Rollback Plan</span><span class="rc-badge rc-badge-medium">MANUAL EXECUTION</span></div>', unsafe_allow_html=True)
+        rb_applicable = rp.get("rollback_applicable", True)
+        rb_badge = '<span class="rc-badge rc-badge-low">APPLICABLE</span>' if rb_applicable else '<span class="rc-badge rc-badge-medium">NOT APPLICABLE / ONE-WAY</span>'
+        st.markdown(f'<div class="rc-panel"><div class="rc-panel-title"><span>Rollback Plan</span>{rb_badge}</div>', unsafe_allow_html=True)
+        if rp.get("applicability_reason"):
+            st.info(f"**Applicability ({rp.get('rollback_type', 'configuration_change')}):** {rp['applicability_reason']}")
         st.warning(rp.get("guarantee_disclaimer", "Rollback is NOT guaranteed."))
 
         st.markdown(
