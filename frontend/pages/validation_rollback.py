@@ -9,6 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from frontend.api_client import api_client
+from frontend.components.sample_data import render_guided_empty_state
 
 
 def render_validation_rollback(theme_mode: Literal["light", "dark"] = "dark") -> None:
@@ -27,8 +28,8 @@ def render_validation_rollback(theme_mode: Literal["light", "dark"] = "dark") ->
 
     incidents = api_client.list_incidents()
     if not incidents:
-        st.info("No diagnosed incidents available yet. Run an investigation first.")
-        return
+        render_guided_empty_state("val_rb")
+        st.stop()
 
     ids = [inc["incident_id"] for inc in incidents]
     selected_id = st.session_state.get("selected_incident_id")

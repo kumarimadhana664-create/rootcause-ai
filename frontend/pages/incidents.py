@@ -8,6 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from frontend.api_client import api_client
+from frontend.components.sample_data import render_guided_empty_state
 
 
 def render_incidents(theme_mode: Literal["light", "dark"] = "light") -> None:
@@ -23,10 +24,8 @@ def render_incidents(theme_mode: Literal["light", "dark"] = "light") -> None:
 
     incidents = api_client.list_incidents()
     if not incidents:
-        st.info(
-            "No incidents have been created yet. Run an investigation from Overview or select an abnormal scenario."
-        )
-        return
+        render_guided_empty_state("incidents")
+        st.stop()
 
     # Filter bar
     f1, f2, f3 = st.columns([1.2, 1.2, 2.0])

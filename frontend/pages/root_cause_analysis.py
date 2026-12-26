@@ -10,6 +10,7 @@ import streamlit as st
 
 from frontend.api_client import api_client
 from frontend.components.charts import make_confidence_breakdown_chart
+from frontend.components.sample_data import render_guided_empty_state
 from frontend.styles.theme import get_theme_tokens
 
 
@@ -31,21 +32,8 @@ def render_root_cause_analysis(theme_mode: Literal["light", "dark"] = "light") -
 
     incidents = api_client.list_incidents()
     if not incidents:
-        st.info(
-            "No investigated incidents available yet. Run the flagship demonstration or select a scenario from Main Dashboard."
-        )
-        if can_run:
-            if st.button("Run Flagship Demo (Database Connection Pool Exhaustion)", type="primary"):
-                with st.spinner("Running multi-agent investigation..."):
-                    res = api_client.run_workflow(scenario="db_connection_exhaustion")
-                if res.get("error"):
-                    st.error(str(res["error"]))
-                elif res.get("incident"):
-                    st.session_state["selected_incident_id"] = res["incident"]["incident_id"]
-                    st.rerun()
-        else:
-            st.caption("Viewer role has read-only access. Sign in as Engineer or Admin to run investigations.")
-        return
+        render_guided_empty_state("rca")
+        st.stop()
 
     ids = [inc["incident_id"] for inc in incidents]
     selected_id = st.session_state.get("selected_incident_id")

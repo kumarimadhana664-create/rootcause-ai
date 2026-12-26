@@ -10,6 +10,7 @@ import streamlit as st
 
 from frontend.api_client import api_client
 from frontend.components.charts import make_timeseries_chart
+from frontend.components.sample_data import seed_sample_diagnoses
 from frontend.styles.theme import get_theme_tokens
 
 
@@ -225,8 +226,19 @@ def render_overview(theme_mode: Literal["light", "dark"] = "dark") -> None:
                 _navigate(s["page"], inc_id_for_link)
     st.markdown("</div>", unsafe_allow_html=True)
 
+    # Display persisted status message from the previous workflow run (survives st.rerun)
+    banner = st.session_state.pop("last_workflow_banner", None)
+    if banner:
+        level, text = banner
+        if level == "success":
+            st.success(text)
+        elif level == "info":
+            st.info(text)
+        else:
+            st.error(text)
+
     # Demo scenario & workflow trigger (Engineer/Admin only)
-    ctrl_col1, ctrl_col2, ctrl_col3 = st.columns([2.2, 1.0, 1.0])
+    ctrl_col1, ctrl_col2, ctrl_col3, ctrl_col4 = st.columns([2.0, 0.9, 1.15, 0.95])
     with ctrl_col1:
         current_sc = scenarios_data.get("current", "normal")
         default_idx = scenario_ids.index(current_sc) if current_sc in scenario_ids else 0
@@ -241,30 +253,56 @@ def render_overview(theme_mode: Literal["light", "dark"] = "dark") -> None:
     with ctrl_col2:
         st.write("")
         if st.button("Apply Scenario", use_container_width=True, disabled=not can_run or not scenario_ids):
-            resp = api_client.set_scenario(chosen_sc)
-            if resp.get("error"):
-                st.error(str(resp["error"]))
-            else:
-                st.toast(f"Scenario set to {chosen_sc}")
-                st.rerun()
+            try:
+                resp = api_client.set_scenario(chosen_sc)
+                if resp.get("error"):
+                    st.error(str(resp["error"]))
+                else:
+                    st.session_state["last_workflow_banner"] = ("info", f"Scenario set to '{chosen_sc}' (SIMULATED).")
+                    st.rerun()
+            except Exception as exc:
+                st.error(f"Could not set scenario: {exc}")
     with ctrl_col3:
         st.write("")
         if st.button("Run 5-Agent Investigation", type="primary", use_container_width=True, disabled=not can_run or not scenario_ids):
-            with st.spinner("Executing LangGraph 5-agent workflow..."):
-                res = api_client.run_workflow(scenario=chosen_sc)
-            if res.get("error"):
-                st.error(str(res["error"]))
-            else:
-                st.session_state["last_workflow_run"] = res
-                if res.get("incident"):
-                    st.session_state["selected_incident_id"] = res["incident"]["incident_id"]
-                    st.success(
-                        f"Incident {res['incident']['incident_id']} diagnosed: "
-                        f"{res['incident']['probable_root_cause']} "
-                        f"(Confidence: {res['incident']['confidence_score']}/100)"
-                    )
+            try:
+                with st.spinner("Executing LangGraph 5-agent workflow…"):
+                    res = api_client.run_workflow(scenario=chosen_sc)
+                if res.get("error"):
+                    st.error(str(res["error"]))
                 else:
-                    st.info(res.get("message", "No anomaly detected in current cycle."))
+                    st.session_state["last_workflow_run"] = res
+                    if res.get("incident"):
+                        inc_obj = res["incident"]
+                        st.session_state["selected_incident_id"] = inc_obj["incident_id"]
+                        st.session_state["diagnosis"] = inc_obj
+                        st.session_state["incident_name"] = inc_obj.get("probable_root_cause") or inc_obj["incident_id"]
+                        st.session_state["last_workflow_banner"] = (
+                            "success",
+                            f"Incident {inc_obj['incident_id']} diagnosed: "
+                            f"{inc_obj['probable_root_cause']} "
+                            f"(Confidence: {inc_obj['confidence_score']}/100)",
+                        )
+                    else:
+                        st.session_state["last_workflow_banner"] = (
+                            "info",
+                            res.get("message", "No anomaly detected in current cycle. Select an abnormal scenario (e.g., db_connection_exhaustion)."),
+                        )
+                    st.rerun()
+            except Exception as exc:
+                st.error(f"Investigation workflow failed: {exc}")
+    with ctrl_col4:
+        st.write("")
+        if st.button("Load Sample Data", use_container_width=True, disabled=not can_run, key="overview_load_samples"):
+            with st.spinner("Loading 3 simulated sample incidents…"):
+                created, err = seed_sample_diagnoses(only_if_empty=False)
+            if err:
+                st.error(err)
+            else:
+                st.session_state["last_workflow_banner"] = (
+                    "success",
+                    f"Loaded {created} simulated sample incident(s) into SQLite.",
+                )
                 st.rerun()
 
     if not can_run:

@@ -9,6 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from frontend.api_client import api_client
+from frontend.components.sample_data import render_guided_empty_state
 from frontend.styles.theme import get_theme_tokens
 
 
@@ -47,8 +48,8 @@ def render_risk_assessment(theme_mode: Literal["light", "dark"] = "dark") -> Non
 
     incidents = api_client.list_incidents()
     if not incidents:
-        st.info("No diagnosed incidents available yet. Run an investigation from **Main Dashboard** first.")
-        return
+        render_guided_empty_state("risk")
+        st.stop()
 
     ids = [inc["incident_id"] for inc in incidents]
     selected_id = st.session_state.get("selected_incident_id")

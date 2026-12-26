@@ -14,6 +14,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from frontend.api_client import api_client
+from frontend.components.sample_data import sync_diagnosis_state
 from frontend.pages.admin_panel import render_admin_dashboard, render_audit_logs
 from frontend.pages.ai_agents import render_ai_agents
 from frontend.pages.anomaly_detection import render_anomaly_detection
@@ -132,6 +133,7 @@ active_page = sync_navigation_state(st.session_state, PAGES)
 
 settings = api_client.get_settings()
 incidents = api_client.list_incidents()
+latest_diag = sync_diagnosis_state(incidents)
 active_count = sum(1 for i in incidents if i.get("lifecycle_status", "active") != "resolved")
 critical_count = sum(1 for i in incidents if i["severity"] == "CRITICAL")
 
@@ -169,6 +171,26 @@ with st.sidebar:
         st.session_state["nav_page"] = selected_page
 
     st.divider()
+    if latest_diag:
+        last_name = html.escape(str(st.session_state.get("incident_name", latest_diag["incident_id"]))[:42])
+        last_ts = html.escape(str(latest_diag.get("incident_timestamp", ""))[:19].replace("T", " "))
+        last_status_html = (
+            f'<div style="font-size:0.72rem;color:#CBD5E1;margin-bottom:8px;padding:7px 9px;'
+            f'background:#151F32;border:1px solid #263449;border-radius:6px;">'
+            f'<div style="color:#38BDF8;font-weight:600;margin-bottom:2px;">Last investigation</div>'
+            f'<div>{last_name}</div>'
+            f'<div style="color:#94A3B8;font-size:0.68rem;">{last_ts} UTC</div>'
+            f'</div>'
+        )
+    else:
+        last_status_html = (
+            '<div style="font-size:0.72rem;color:#94A3B8;margin-bottom:8px;padding:7px 9px;'
+            'background:#151F32;border:1px solid #263449;border-radius:6px;">'
+            'No investigation run yet'
+            '</div>'
+        )
+    st.markdown(last_status_html, unsafe_allow_html=True)
+
     mode_label = str(settings.get("monitoring_mode", "simulated")).upper()
     llm_label = str(settings.get("llm_provider", "deterministic"))
     st.markdown(

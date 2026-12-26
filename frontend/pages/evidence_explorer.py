@@ -8,6 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from frontend.api_client import api_client
+from frontend.components.sample_data import render_guided_empty_state
 
 
 def render_evidence_explorer(theme_mode: Literal["light", "dark"] = "dark") -> None:
@@ -23,8 +24,8 @@ def render_evidence_explorer(theme_mode: Literal["light", "dark"] = "dark") -> N
 
     incidents = api_client.list_incidents()
     if not incidents:
-        st.info("No incident evidence available yet. Run an investigation first.")
-        return
+        render_guided_empty_state("evidence")
+        st.stop()
 
     query = st.text_input("Search evidence text, service, or incident ID", placeholder="e.g., HikariPool, timeout, orders-db")
     tab_logs, tab_events, tab_gaps = st.tabs(["Logs", "Correlated Events", "Missing Evidence & Conflicts"])
