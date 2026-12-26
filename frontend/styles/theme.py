@@ -77,6 +77,23 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
 
     .stApp {{
         background-color: {t["bg"]};
+        background-image:
+            radial-gradient(circle at 12% 14%, rgba(99, 102, 241, 0.10), transparent 36%),
+            radial-gradient(circle at 88% 82%, rgba(56, 189, 248, 0.08), transparent 34%);
+    }}
+
+    /* Hide default Streamlit chrome (Fork / GitHub / Main menu / Footer / Cloud badge) */
+    #MainMenu,
+    header[data-testid="stHeader"],
+    footer,
+    div[data-testid="stToolbar"],
+    div[data-testid="stDecoration"],
+    .stDeployButton,
+    .viewerBadge_container__r5tak,
+    a[href*="streamlit.io/cloud"] {{
+        display: none !important;
+        visibility: hidden !important;
+        height: 0 !important;
     }}
 
     .block-container {{
@@ -556,18 +573,234 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
     }}
 
     /* Buttons, tabs, dataframes & inputs */
-    .stButton > button, .stDownloadButton > button {{
-        border-radius: 6px;
-        font-weight: 500;
-        font-size: 0.82rem;
+    .stButton > button, .stDownloadButton > button, .stFormSubmitButton > button {{
+        border-radius: 10px;
+        font-weight: 600;
+        font-size: 0.85rem;
         border: 1px solid {t["border"]};
-        transition: border-color 0.12s ease, background-color 0.12s ease;
+        transition: transform 0.08s ease, border-color 0.12s ease, opacity 0.12s ease;
     }}
 
-    .stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {{
-        background-color: {t["accent_secondary"]};
-        border-color: {t["accent"]};
+    .stButton > button[kind="primary"],
+    .stDownloadButton > button[kind="primary"],
+    .stFormSubmitButton > button[kind="primary"] {{
+        background: linear-gradient(135deg, #6366F1 0%, #8B5CF6 100%);
+        border: 1px solid rgba(139, 92, 246, 0.55);
         color: #FFFFFF;
+        box-shadow: 0 4px 14px rgba(99, 102, 241, 0.25);
+    }}
+
+    .stButton > button[kind="primary"]:hover,
+    .stDownloadButton > button[kind="primary"]:hover,
+    .stFormSubmitButton > button[kind="primary"]:hover {{
+        opacity: 0.94;
+        border-color: #A78BFA;
+    }}
+
+    /* Restyled dark input fields matching card surface with indigo focus ring */
+    div[data-testid="stTextInput"] label p,
+    div[data-testid="stNumberInput"] label p,
+    div[data-testid="stTextArea"] label p,
+    div[data-testid="stSelectbox"] label p {{
+        font-size: 0.8125rem;
+        font-weight: 500;
+        color: #CBD5E1;
+    }}
+
+    div[data-baseweb="input"],
+    div[data-baseweb="base-input"],
+    div[data-baseweb="textarea"] {{
+        background-color: #16233C !important;
+        border-color: #24344D !important;
+        border-radius: 10px !important;
+        color: #E8EEF7 !important;
+    }}
+
+    div[data-baseweb="input"] input,
+    div[data-baseweb="base-input"] input,
+    div[data-baseweb="textarea"] textarea {{
+        background-color: transparent !important;
+        color: #E8EEF7 !important;
+    }}
+
+    div[data-baseweb="input"]:focus-within,
+    div[data-baseweb="textarea"]:focus-within {{
+        border-color: #6366F1 !important;
+        box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.28) !important;
+    }}
+
+    /* Auth split-screen brand panel & segmented pill toggle */
+    .rc-auth-brand-panel {{
+        background: linear-gradient(160deg, #111A2E 0%, #0E1629 100%);
+        border: 1px solid #24344D;
+        border-radius: 14px;
+        padding: 36px 32px;
+        margin-top: 2.2rem;
+        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+    }}
+
+    .rc-auth-logo-row {{
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        margin-bottom: 18px;
+    }}
+
+    .rc-auth-logo-tile {{
+        width: 46px;
+        height: 46px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, #6366F1 0%, #8B5CF6 100%);
+        color: #FFFFFF;
+        font-weight: 700;
+        font-size: 1.1rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        letter-spacing: 0.03em;
+        flex-shrink: 0;
+    }}
+
+    .rc-auth-title {{
+        margin: 0;
+        font-size: 1.85rem;
+        font-weight: 700;
+        color: #E8EEF7;
+        letter-spacing: -0.025em;
+        line-height: 1.15;
+    }}
+
+    .rc-auth-tagline {{
+        margin: 0 0 18px 0;
+        font-size: 0.92rem;
+        color: #94A3B8;
+        line-height: 1.5;
+    }}
+
+    .rc-auth-features {{
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        margin: 22px 0 24px 0;
+        padding-top: 18px;
+        border-top: 1px solid #24344D;
+    }}
+
+    .rc-auth-feature {{
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        background-color: #16233C;
+        border: 1px solid #24344D;
+        border-radius: 10px;
+        padding: 11px 14px;
+    }}
+
+    .rc-auth-feature-dot {{
+        width: 8px;
+        height: 8px;
+        border-radius: 999px;
+        background: #38BDF8;
+        margin-top: 6px;
+        flex-shrink: 0;
+    }}
+
+    .rc-auth-feature-title {{
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: #E8EEF7;
+        margin-bottom: 2px;
+    }}
+
+    .rc-auth-feature-desc {{
+        font-size: 0.77rem;
+        color: #94A3B8;
+        line-height: 1.4;
+    }}
+
+    .rc-auth-meta {{
+        font-size: 0.74rem;
+        color: #64748B;
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+    }}
+
+    .rc-auth-form-card {{
+        background-color: #111A2E;
+        border: 1px solid #24344D;
+        border-radius: 14px;
+        padding: 24px 26px 10px 26px;
+        margin-top: 2.2rem;
+        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
+    }}
+
+    .rc-auth-setup-note {{
+        background-color: rgba(56, 189, 248, 0.08);
+        border: 1px solid rgba(56, 189, 248, 0.28);
+        border-radius: 10px;
+        padding: 10px 13px;
+        font-size: 0.79rem;
+        color: #CBD5E1;
+        margin-bottom: 14px;
+        line-height: 1.45;
+    }}
+
+    .rc-pw-meter-wrap {{
+        margin: 4px 0 10px 0;
+    }}
+
+    .rc-pw-meter-track {{
+        height: 6px;
+        width: 100%;
+        background-color: #24344D;
+        border-radius: 999px;
+        overflow: hidden;
+        margin-bottom: 4px;
+    }}
+
+    .rc-pw-meter-bar {{
+        height: 100%;
+        border-radius: 999px;
+        transition: width 0.18s ease;
+    }}
+
+    .rc-auth-footer {{
+        text-align: center;
+        font-size: 0.76rem;
+        color: #94A3B8;
+        margin-top: 14px;
+        line-height: 1.5;
+    }}
+
+    div[data-testid="stRadio"][aria-label="Authentication Mode"] > div {{
+        background-color: #16233C;
+        border: 1px solid #24344D;
+        border-radius: 10px;
+        padding: 4px;
+        gap: 6px;
+    }}
+
+    div[data-testid="stRadio"][aria-label="Authentication Mode"] label {{
+        flex: 1 1 0;
+        justify-content: center;
+        border-radius: 8px;
+        padding: 6px 12px;
+        margin: 0;
+        font-size: 0.84rem;
+        font-weight: 500;
+        color: #94A3B8;
+    }}
+
+    div[data-testid="stRadio"][aria-label="Authentication Mode"] label:has(input:checked) {{
+        background: linear-gradient(135deg, #6366F1 0%, #8B5CF6 100%);
+        color: #FFFFFF;
+        font-weight: 600;
+    }}
+
+    div[data-testid="stRadio"][aria-label="Authentication Mode"] input {{
+        display: none;
     }}
 
     .stDataFrame {{

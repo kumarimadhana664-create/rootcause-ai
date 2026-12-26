@@ -68,8 +68,22 @@ def navigate_to(page: str) -> None:
     st.rerun()
 
 
+# Branded favicon (inline SVG data URI) & page title
+_FAVICON_SVG = (
+    "data:image/svg+xml,"
+    "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E"
+    "%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E"
+    "%3Cstop offset='0%25' stop-color='%236366F1'/%3E"
+    "%3Cstop offset='100%25' stop-color='%238B5CF6'/%3E"
+    "%3C/linearGradient%3E%3C/defs%3E"
+    "%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E"
+    "%3Ctext x='50%25' y='56%25' font-family='Inter,Arial,sans-serif' font-size='26' "
+    "font-weight='700' fill='white' text-anchor='middle'%3ERC%3C/text%3E%3C/svg%3E"
+)
+
 st.set_page_config(
     page_title="ROOTCAUSE AI — Incident Detection & Diagnosis",
+    page_icon=_FAVICON_SVG,
     layout="wide",
     initial_sidebar_state="expanded",
 )
