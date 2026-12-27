@@ -134,16 +134,16 @@ def render_overview(theme_mode: Literal["light", "dark"] = "dark") -> None:
 
     # Prominent safety & data-source strip
     src_badge = (
-        '<span class="rc-badge rc-badge-low">REAL (Prometheus GET)</span>'
+        '<span class="rc-badge rc-badge-low" style="display:inline-flex;align-items:center;gap:5px;"><span class="rc-status-dot is-ok" aria-hidden="true"></span>REAL (Prometheus GET)</span>'
         if data_source == "REAL"
-        else '<span class="rc-badge rc-badge-medium">SIMULATED DEMO DATA</span>'
+        else '<span class="rc-badge rc-badge-medium" style="display:inline-flex;align-items:center;gap:5px;"><span class="rc-status-dot is-warn" aria-hidden="true"></span>SIMULATED DEMO DATA</span>'
     )
     app_status_text = latest_pkg.get("approval_status", "No Package") if latest_pkg else "No Package Yet"
     app_badge_cls = "rc-badge-medium" if app_status_text == "Pending Approval" else "rc-badge-low"
     st.markdown(
         f"""
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px;">
-            <span class="rc-pill rc-pill-readonly">READ-ONLY MODE — ZERO INFRASTRUCTURE CHANGES</span>
+            <span class="rc-pill rc-pill-readonly"><span class="rc-status-dot is-ok" aria-hidden="true"></span>READ-ONLY MODE — ZERO INFRASTRUCTURE CHANGES</span>
             {src_badge}
             <span class="rc-badge {app_badge_cls}">Approval Gate: {html.escape(str(app_status_text))}</span>
         </div>

@@ -108,3 +108,117 @@ def render_kv_row(key: str, value: str, color: str | None = None) -> str:
         f'<span class="rc-kv-val"{val_style}>{html.escape(value)}</span>'
         f"</div>"
     )
+
+
+def render_agent_scanner(
+    state: str,
+    title: str,
+    subtitle: str,
+    badge_label: str | None = None,
+) -> None:
+    """Render a state-driven AI scanner banner.
+
+    Rings animate ONLY when ``state == 'running'``. Other states display static
+    color-coded indicators matching real backend execution outcomes.
+    """
+    norm = str(state or "idle").lower()
+    allowed = {"running", "completed", "fallback", "partial", "failed", "idle"}
+    state_cls = norm if norm in allowed else "idle"
+    tone_map = {
+        "completed": "success",
+        "fallback": "warning",
+        "partial": "warning",
+        "failed": "critical",
+        "running": "info",
+        "idle": "info",
+    }
+    badge_html = (
+        render_status_badge(badge_label, tone=tone_map.get(state_cls, "info"))
+        if badge_label
+        else ""
+    )
+    st.markdown(
+        f"""
+        <div class="rc-scanner-bar state-{state_cls}">
+            <div class="rc-scanner-left">
+                <div class="rc-scanner-orb" aria-hidden="true">
+                    <span class="rc-scanner-ring"></span>
+                    <span class="rc-scanner-ring-inner"></span>
+                    <span class="rc-scanner-core"></span>
+                </div>
+                <div>
+                    <div class="rc-scanner-title">{html.escape(title)}</div>
+                    <div class="rc-scanner-sub">{html.escape(subtitle)}</div>
+                </div>
+            </div>
+            <div>{badge_html}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_agent_pipeline_cards(executions: Sequence[dict]) -> None:
+    """Render the 5-agent visual pipeline card strip from real backend execution records."""
+    cards: list[str] = ['<div class="rc-agent-grid">']
+    for ex in executions:
+        raw_status = str(ex.get("execution_status") or "pending").lower()
+        data_source = str(ex.get("data_source") or "").upper()
+        failure_reason = str(ex.get("failure_reason") or "").strip()
+
+        if raw_status in {"failed", "timed_out"}:
+            cls = "is-failed"
+            tone = "critical"
+            dot_cls = "is-danger"
+        elif raw_status == "running":
+            cls = "is-running"
+            tone = "info"
+            dot_cls = "is-active"
+        elif data_source == "FALLBACK" or raw_status in {"fallback", "partial"}:
+            cls = "is-fallback"
+            tone = "warning"
+            dot_cls = "is-warn"
+        elif raw_status == "completed":
+            cls = "is-completed"
+            tone = "success"
+            dot_cls = "is-ok"
+        else:
+            cls = "is-pending"
+            tone = "info"
+            dot_cls = ""
+
+        name = html.escape(str(ex.get("agent_name", "Agent")))
+        dur = float(ex.get("duration_ms") or 0.0)
+        retries = int(ex.get("retry_count") or 0)
+        model = str(ex.get("model_name") or "").strip()
+        src_label = data_source or "N/A"
+        status_label = raw_status.upper()
+        if raw_status == "completed" and data_source == "FALLBACK":
+            status_label = "FALLBACK"
+
+        meta_parts = [f"{dur:.1f} ms", f"src: {src_label}"]
+        if retries > 0:
+            meta_parts.append(f"retries: {retries}")
+        if model:
+            meta_parts.append(model)
+
+        reason_html = (
+            f'<div class="rc-agent-reason">{html.escape(failure_reason[:140])}</div>'
+            if failure_reason
+            else ""
+        )
+        cards.append(
+            f'<div class="rc-agent-card {cls}">'
+            f'<div class="rc-agent-card-head">'
+            f'<span style="display:inline-flex;align-items:center;gap:6px;min-width:0;">'
+            f'<span class="rc-status-dot {dot_cls}" aria-hidden="true"></span>'
+            f'<span class="rc-agent-name">{name}</span>'
+            f"</span>"
+            f"{render_status_badge(status_label, tone=tone)}"
+            f"</div>"
+            f'<div class="rc-agent-meta">{html.escape(" · ".join(meta_parts))}</div>'
+            f"{reason_html}"
+            f"</div>"
+        )
+    cards.append("</div>")
+    st.markdown("".join(cards), unsafe_allow_html=True)

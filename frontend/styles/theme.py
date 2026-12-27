@@ -78,8 +78,50 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
     .stApp {{
         background-color: {t["bg"]};
         background-image:
-            radial-gradient(circle at 12% 14%, rgba(99, 102, 241, 0.10), transparent 36%),
-            radial-gradient(circle at 88% 82%, rgba(56, 189, 248, 0.08), transparent 34%);
+            radial-gradient(circle at 12% 14%, rgba(99, 102, 241, 0.12), transparent 38%),
+            radial-gradient(circle at 88% 18%, rgba(56, 189, 248, 0.08), transparent 34%),
+            radial-gradient(circle at 52% 96%, rgba(139, 92, 246, 0.07), transparent 40%),
+            linear-gradient(rgba(148, 163, 184, 0.03) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
+        background-size: auto, auto, auto, 44px 44px, 44px 44px;
+    }}
+
+    /* Enterprise motion keyframes (strictly state-driven & reduced-motion safe) */
+    @keyframes rcFadeUp {{
+        from {{
+            opacity: 0;
+            transform: translateY(8px);
+        }}
+        to {{
+            opacity: 1;
+            transform: translateY(0);
+        }}
+    }}
+
+    @keyframes rcPulseDot {{
+        0%, 100% {{
+            transform: scale(1);
+            opacity: 1;
+        }}
+        50% {{
+            transform: scale(1.35);
+            opacity: 0.65;
+        }}
+    }}
+
+    @keyframes rcRadarSpin {{
+        from {{ transform: rotate(0deg); }}
+        to {{ transform: rotate(360deg); }}
+    }}
+
+    @keyframes rcRadarSpinRev {{
+        from {{ transform: rotate(360deg); }}
+        to {{ transform: rotate(0deg); }}
+    }}
+
+    @keyframes rcFlowPulse {{
+        0% {{ background-position: 0% 50%; }}
+        100% {{ background-position: 200% 50%; }}
     }}
 
     /* Safe chrome-hiding CSS ONLY — MUST keep header/stSidebarCollapsedControl visible
@@ -303,6 +345,7 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
         border-bottom: 1px solid {t["border"]};
         padding-bottom: 10px;
         margin-bottom: 14px;
+        animation: rcFadeUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
     }}
 
     .rc-page-title {{
@@ -324,16 +367,22 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
         grid-template-columns: repeat(5, minmax(0, 1fr));
         background-color: {t["surface"]};
         border: 1px solid {t["border"]};
-        border-radius: 8px;
+        border-radius: 10px;
         margin-bottom: 16px;
         overflow: hidden;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.18);
+        animation: rcFadeUp 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
     }}
 
     .rc-kpi-cell {{
         padding: 13px 16px;
         border-right: 1px solid {t["border"]};
         min-width: 0;
+        transition: background-color 0.18s ease, box-shadow 0.18s ease;
+    }}
+
+    .rc-kpi-cell:hover {{
+        background-color: rgba(56, 189, 248, 0.04);
     }}
 
     .rc-kpi-cell:last-child {{
@@ -367,11 +416,17 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
     .rc-panel {{
         background-color: {t["surface"]};
         border: 1px solid {t["border"]};
-        border-radius: 8px;
+        border-radius: 10px;
         padding: 15px 18px;
         margin-bottom: 14px;
         overflow-wrap: anywhere;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+        transition: border-color 0.18s ease, box-shadow 0.18s ease;
+        animation: rcFadeUp 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }}
+
+    .rc-panel:hover {{
+        border-color: rgba(99, 102, 241, 0.32);
     }}
 
     .rc-panel-title {{
@@ -422,10 +477,17 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
     .rc-step {{
         background-color: {t["surface_alt"]};
         border: 1px solid {t["border"]};
-        border-radius: 6px;
+        border-radius: 8px;
         padding: 9px 11px;
         font-size: 0.8rem;
         min-width: 0;
+        transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+    }}
+
+    .rc-step:hover {{
+        transform: translateY(-2px);
+        border-color: rgba(56, 189, 248, 0.38);
+        box-shadow: 0 6px 14px rgba(0, 0, 0, 0.22);
     }}
 
     .rc-step-done {{
@@ -474,10 +536,213 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
         background-color: {t["surface_alt"]};
         border: 1px solid {t["border"]};
         border-top: 3px solid {t["accent"]};
-        border-radius: 6px;
+        border-radius: 8px;
         padding: 10px 12px;
         min-width: 0;
         overflow-wrap: anywhere;
+        transition: transform 0.16s ease, box-shadow 0.16s ease;
+    }}
+
+    .rc-causal-node:hover {{
+        transform: translateY(-2px);
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+    }}
+
+    /* Status indicator dot (pulses ONLY for active/critical states) */
+    .rc-status-dot {{
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        flex-shrink: 0;
+        background-color: {t["text_muted"]};
+    }}
+    .rc-status-dot.is-ok {{
+        background-color: {t["success"]};
+        box-shadow: 0 0 8px rgba(34, 197, 94, 0.55);
+    }}
+    .rc-status-dot.is-warn {{
+        background-color: {t["warning"]};
+        box-shadow: 0 0 8px rgba(245, 158, 11, 0.45);
+    }}
+    .rc-status-dot.is-danger {{
+        background-color: {t["danger"]};
+        box-shadow: 0 0 10px rgba(239, 68, 68, 0.65);
+        animation: rcPulseDot 1.8s ease-in-out infinite;
+    }}
+    .rc-status-dot.is-active {{
+        background-color: {t["accent"]};
+        box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);
+        animation: rcPulseDot 1.4s ease-in-out infinite;
+    }}
+
+    /* AI Scanner banner (rotation ONLY when backend state is running) */
+    .rc-scanner-bar {{
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 14px;
+        background: linear-gradient(135deg, rgba(21, 31, 50, 0.96) 0%, rgba(15, 23, 42, 0.96) 100%);
+        border: 1px solid {t["border"]};
+        border-radius: 10px;
+        padding: 13px 16px;
+        margin-bottom: 14px;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+        animation: rcFadeUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }}
+    .rc-scanner-bar.state-completed {{ border-color: rgba(34, 197, 94, 0.42); }}
+    .rc-scanner-bar.state-fallback, .rc-scanner-bar.state-partial {{ border-color: rgba(245, 158, 11, 0.45); }}
+    .rc-scanner-bar.state-failed {{ border-color: rgba(239, 68, 68, 0.48); }}
+    .rc-scanner-bar.state-running {{ border-color: rgba(99, 102, 241, 0.55); }}
+
+    .rc-scanner-left {{
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        min-width: 0;
+    }}
+    .rc-scanner-orb {{
+        position: relative;
+        width: 42px;
+        height: 42px;
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }}
+    .rc-scanner-ring {{
+        position: absolute;
+        inset: 0;
+        border-radius: 999px;
+        border: 2px solid {t["border"]};
+    }}
+    .rc-scanner-ring-inner {{
+        position: absolute;
+        inset: 6px;
+        border-radius: 999px;
+        border: 1.5px dashed rgba(148, 163, 184, 0.35);
+    }}
+    .rc-scanner-core {{
+        width: 12px;
+        height: 12px;
+        border-radius: 999px;
+        background-color: {t["text_muted"]};
+    }}
+    .rc-scanner-bar.state-running .rc-scanner-ring {{
+        border-color: rgba(99, 102, 241, 0.25);
+        border-top-color: #6366F1;
+        border-right-color: #38BDF8;
+        animation: rcRadarSpin 1.8s linear infinite;
+    }}
+    .rc-scanner-bar.state-running .rc-scanner-ring-inner {{
+        border-color: rgba(56, 189, 248, 0.45);
+        animation: rcRadarSpinRev 2.6s linear infinite;
+    }}
+    .rc-scanner-bar.state-running .rc-scanner-core {{
+        background: linear-gradient(135deg, #6366F1, #38BDF8);
+        box-shadow: 0 0 12px rgba(99, 102, 241, 0.8);
+    }}
+    .rc-scanner-bar.state-completed .rc-scanner-ring {{ border-color: rgba(34, 197, 94, 0.65); }}
+    .rc-scanner-bar.state-completed .rc-scanner-core {{
+        background-color: {t["success"]};
+        box-shadow: 0 0 10px rgba(34, 197, 94, 0.55);
+    }}
+    .rc-scanner-bar.state-fallback .rc-scanner-ring,
+    .rc-scanner-bar.state-partial .rc-scanner-ring {{ border-color: rgba(245, 158, 11, 0.7); }}
+    .rc-scanner-bar.state-fallback .rc-scanner-core,
+    .rc-scanner-bar.state-partial .rc-scanner-core {{
+        background-color: {t["warning"]};
+        box-shadow: 0 0 10px rgba(245, 158, 11, 0.55);
+    }}
+    .rc-scanner-bar.state-failed .rc-scanner-ring {{ border-color: rgba(239, 68, 68, 0.75); }}
+    .rc-scanner-bar.state-failed .rc-scanner-core {{
+        background-color: {t["danger"]};
+        box-shadow: 0 0 10px rgba(239, 68, 68, 0.6);
+    }}
+    .rc-scanner-title {{
+        font-size: 0.9rem;
+        font-weight: 600;
+        color: {t["text"]};
+        line-height: 1.3;
+    }}
+    .rc-scanner-sub {{
+        font-size: 0.77rem;
+        color: {t["text_muted"]};
+        line-height: 1.4;
+    }}
+
+    /* Command Center 5-agent pipeline cards */
+    .rc-agent-grid {{
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 10px;
+        margin: 8px 0 14px 0;
+    }}
+    .rc-agent-card {{
+        position: relative;
+        background-color: {t["surface_alt"]};
+        border: 1px solid {t["border"]};
+        border-top: 3px solid {t["border"]};
+        border-radius: 9px;
+        padding: 11px 12px;
+        min-width: 0;
+        transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+    }}
+    .rc-agent-card:hover {{
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+    }}
+    .rc-agent-card.is-completed {{
+        border-top-color: {t["success"]};
+        border-color: rgba(34, 197, 94, 0.30);
+    }}
+    .rc-agent-card.is-fallback, .rc-agent-card.is-partial {{
+        border-top-color: {t["warning"]};
+        border-color: rgba(245, 158, 11, 0.38);
+    }}
+    .rc-agent-card.is-failed {{
+        border-top-color: {t["danger"]};
+        border-color: rgba(239, 68, 68, 0.42);
+    }}
+    .rc-agent-card.is-running {{
+        border-top-color: {t["accent_secondary"]};
+        border-color: rgba(99, 102, 241, 0.48);
+    }}
+    .rc-agent-card-head {{
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-bottom: 5px;
+    }}
+    .rc-agent-name {{
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: {t["text"]};
+        line-height: 1.25;
+        overflow-wrap: anywhere;
+    }}
+    .rc-agent-meta {{
+        font-size: 0.7rem;
+        color: {t["text_muted"]};
+        line-height: 1.4;
+        margin-top: 4px;
+        font-variant-numeric: tabular-nums;
+    }}
+    .rc-agent-reason {{
+        margin-top: 6px;
+        padding: 4px 7px;
+        border-radius: 5px;
+        background-color: {t["warning_bg"]};
+        color: {t["warning"]};
+        font-size: 0.68rem;
+        line-height: 1.35;
+        overflow-wrap: anywhere;
+    }}
+    .rc-agent-card.is-failed .rc-agent-reason {{
+        background-color: {t["danger_bg"]};
+        color: {t["danger"]};
     }}
 
     .rc-causal-node-label {{
@@ -855,6 +1120,12 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
         overflow-wrap: anywhere;
     }}
 
+    @media (max-width: 1120px) {{
+        .rc-agent-grid {{
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }}
+    }}
+
     @media (max-width: 960px) {{
         .rc-kpi-strip {{
             grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -873,7 +1144,7 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
     }}
 
     @media (max-width: 600px) {{
-        .rc-kpi-strip, .rc-stepper {{
+        .rc-kpi-strip, .rc-stepper, .rc-agent-grid {{
             grid-template-columns: 1fr;
         }}
         .rc-kpi-cell {{
@@ -890,6 +1161,14 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
         }}
         .rc-causal-arrow {{
             display: none;
+        }}
+    }}
+
+    @media (prefers-reduced-motion: reduce) {{
+        *, *::before, *::after {{
+            animation-duration: 0.01ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: 0.01ms !important;
         }}
     }}
     </style>

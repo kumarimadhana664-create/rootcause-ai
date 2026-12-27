@@ -8,6 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from frontend.api_client import api_client
+from frontend.components.ui import render_agent_pipeline_cards, render_agent_scanner
 
 
 def render_ai_agents(theme_mode: Literal["light", "dark"] = "light") -> None:
@@ -69,6 +70,38 @@ def render_ai_agents(theme_mode: Literal["light", "dark"] = "light") -> None:
 
     st.markdown('<div class="rc-panel"><div class="rc-panel-title">Most Recent Pipeline Execution (5 Agents)</div>', unsafe_allow_html=True)
     if latest_executions:
+        statuses = {str(ex.get("execution_status", "")).lower() for ex in latest_executions}
+        sources = {str(ex.get("data_source", "")).upper() for ex in latest_executions}
+        if statuses & {"failed", "timed_out"}:
+            pipe_state = "failed"
+            pipe_title = "Pipeline completed with agent failure(s)"
+            pipe_badge = "FAILED"
+        elif "FALLBACK" in sources or (statuses & {"fallback", "partial"}):
+            pipe_state = "fallback"
+            pipe_title = "Pipeline completed in partial / fallback mode"
+            pipe_badge = "FALLBACK / PARTIAL"
+        elif "running" in statuses:
+            pipe_state = "running"
+            pipe_title = "Pipeline execution in progress"
+            pipe_badge = "RUNNING"
+        elif "completed" in statuses:
+            pipe_state = "completed"
+            pipe_title = "All reported agents completed"
+            pipe_badge = "COMPLETED"
+        else:
+            pipe_state = "idle"
+            pipe_title = "Pipeline state pending"
+            pipe_badge = "PENDING"
+
+        total_ms = sum(float(ex.get("duration_ms") or 0.0) for ex in latest_executions)
+        render_agent_scanner(
+            state=pipe_state,
+            title=pipe_title,
+            subtitle=f"{len(latest_executions)} agent execution record(s) · Total duration: {total_ms:.1f} ms · Real backend telemetry only",
+            badge_label=pipe_badge,
+        )
+        render_agent_pipeline_cards(latest_executions)
+
         summary_df = pd.DataFrame(
             [
                 {
