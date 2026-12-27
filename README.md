@@ -4,6 +4,8 @@
 
 **Live Streamlit Demo:** https://rootcause-ai-ch4jwaf4pjersmjszpxax3.streamlit.app/
 
+**Demo Video (2 min 30 s):** [docs/demo/rootcause_ai_demo_v2.mp4](docs/demo/rootcause_ai_demo_v2.mp4)
+
 ROOTCAUSE AI observes live or simulated system telemetry, detects statistical and multivariate anomalies, coordinates a five-agent LangGraph investigation pipeline, identifies probable root causes with transparent evidence-weighted scoring, and generates Round 2 remediation approval packages — including 8-dimension risk assessment, validation criteria, and rollback planning — all under a **strictly READ-ONLY monitoring boundary** with Argon2id authentication, Role-Based Access Control (RBAC), and a **mandatory Human Approval Gate** that stops at `Pending Approval` with zero infrastructure execution.
 
 > **Demonstration & External Integration Notice:**
@@ -11,6 +13,34 @@ ROOTCAUSE AI observes live or simulated system telemetry, detects statistical an
 > - Live infrastructure metrics require a reachable **Prometheus** server (`MONITORING_MODE=prometheus`). Missing metrics are reported as `N/A` and never treated as zero.
 > - Optional LLM synthesis (`openai`, `gemini`, `anthropic`) requires your own API key (`LLM_API_KEY`); local **Ollama** or the built-in **deterministic** engine require no paid API keys.
 > - **No screenshots, benchmark numbers, or production deployment claims are fabricated in this README.**
+
+---
+
+## How to Evaluate — Live Demo Steps (for judges)
+
+1. Open the **live link** above and wait for the app to load (Streamlit cold start may take 20–40 seconds).
+2. **Create an account** on the login page, then **Sign In**.
+   - The sidebar/navigation does not appear on the login page by design; it appears inside the app after login.
+   - This deployment uses Streamlit's local storage for Round 2 evaluation. Register a fresh account and run the full analysis yourself. The first account created receives the **Admin** role; subsequent accounts receive **Viewer** access.
+3. After login, use the sidebar to open **Main Dashboard**.
+4. **Run / load a 5-agent investigation.**
+5. Open the **Diagnosis**, **Risk**, and **Approval** pages from the sidebar to see the complete output.
+6. Press refresh on a results page and reopen the pages — the diagnosis remains available for the evaluator session/database.
+
+No production outage is needed: the built-in simulator streams healthy telemetry and an injectable incident, always labeled `SIMULATED`.
+
+### Demo Video — What It Shows
+
+The 2 min 30 s walkthrough (`docs/demo/rootcause_ai_demo_v2.mp4`) covers:
+
+- Secure sign-in, live health cards, workflow progress, and the on-screen `READ-ONLY` badge.
+- The built-in simulator: healthy telemetry, then an injected `db_connection_exhaustion` incident (DB latency, API p95, DB pool usage, HTTP error rate).
+- One-click **Run 5-Agent Investigation** and the clickable LangGraph pipeline (Monitoring → Anomaly Detection → Investigation → Root Cause Diagnosis → Evidence & Confidence).
+- Anomaly detection (Z-score + IsolationForest), the evidence explorer with real log lines, and the verdict: **database connection pool exhaustion, 96/100 evidence score**.
+- Confirmed facts separated from probable explanations, unverified alternatives, and missing evidence.
+- Remediation recommendations, **8-dimension risk assessment**, baseline-derived validation thresholds, and a per-recommendation rollback plan.
+- The **Approval Centre**, where everything stops at `Pending Approval` with `NOT_EXECUTED_HUMAN_APPROVAL_GATE_ACTIVE` — nothing is executed.
+- Audit trails, reports, performance tracking, role-based access with Argon2id, and **86/86 automated tests passing**.
 
 ---
 
