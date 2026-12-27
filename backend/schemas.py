@@ -177,6 +177,12 @@ class ConfidenceAssessment(BaseModel):
     confirmed_observations: list[str] = Field(default_factory=list)
     probable_explanations: list[str] = Field(default_factory=list)
     unverified_hypotheses: list[str] = Field(default_factory=list)
+    # Structured evidence audit fields (distinguishes REAL / SIMULATED / FALLBACK)
+    evidence_collected: list[str] = Field(default_factory=list)
+    evidence_evaluated: list[str] = Field(default_factory=list)
+    failed_evidence_sources: list[str] = Field(default_factory=list)
+    fallback_reason: str | None = None
+    data_source: str = "SIMULATED"
 
 
 class AgentExecutionRecord(BaseModel):
@@ -186,6 +192,10 @@ class AgentExecutionRecord(BaseModel):
     findings: str
     execution_timestamp: str = Field(default_factory=utc_now_iso)
     duration_ms: float = 0.0
+    retry_count: int = 0
+    model_name: str | None = None
+    failure_reason: str | None = None
+    data_source: str | None = None
     output: dict[str, Any] = Field(default_factory=dict)
 
 

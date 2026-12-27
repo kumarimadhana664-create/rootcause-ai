@@ -29,3 +29,8 @@ htmlcov/
 Thumbs.db
 .vscode/
 .idea/
+
+# React / Node frontend build artifacts
+web/node_modules/
+web/dist/
+

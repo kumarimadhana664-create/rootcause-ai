@@ -261,6 +261,8 @@ def _node_diagnose(state: IncidentGraphState) -> dict[str, Any]:
             current_task="Diagnose root cause",
             execution_status="timed_out",
             findings=f"Root Cause Agent timed out after {timeout_s}s.",
+            failure_reason=f"Agent execution timed out after {timeout_s}s.",
+            data_source="FALLBACK",
             execution_timestamp=utc_now_iso(),
         )
         fallback_diag = RootCauseDiagnosis(
@@ -281,6 +283,8 @@ def _node_diagnose(state: IncidentGraphState) -> dict[str, Any]:
             current_task="Diagnose root cause",
             execution_status="failed",
             findings=f"Root Cause Agent fallback triggered: {exc}",
+            failure_reason=str(exc),
+            data_source="FALLBACK",
             execution_timestamp=utc_now_iso(),
         )
         fallback_diag = RootCauseDiagnosis(

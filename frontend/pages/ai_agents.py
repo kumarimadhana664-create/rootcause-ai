@@ -75,8 +75,12 @@ def render_ai_agents(theme_mode: Literal["light", "dark"] = "light") -> None:
                     "Agent": ex["agent_name"],
                     "Task": ex["current_task"],
                     "Status": ex["execution_status"].upper(),
+                    "Source": ex.get("data_source") or "—",
+                    "Model": ex.get("model_name") or "—",
+                    "Retries": int(ex.get("retry_count") or 0),
                     "Duration (ms)": round(float(ex.get("duration_ms", 0.0)), 2),
                     "Timestamp": ex["execution_timestamp"][:19],
+                    "Failure / Fallback": ex.get("failure_reason") or "—",
                     "Findings": ex["findings"],
                 }
                 for ex in latest_executions

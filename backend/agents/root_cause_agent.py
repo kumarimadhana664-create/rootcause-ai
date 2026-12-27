@@ -42,7 +42,8 @@ class RootCauseDiagnosisAgent:
             "dependency_chain": findings.dependency_chain,
             "unavailable_sources": findings.unavailable_sources,
         }
-        llm_result, provider_used = llm_provider.generate_diagnosis_analysis(context_payload)
+        llm_meta = llm_provider.generate_diagnosis_with_meta(context_payload)
+        llm_result, provider_used = llm_meta.parsed, llm_meta.provider_label
         if llm_result and isinstance(llm_result.get("probable_root_cause"), str) and llm_result["probable_root_cause"].strip():
             raw_alts = llm_result.get("alternative_possible_causes")
             alt_causes = (
@@ -76,6 +77,14 @@ class RootCauseDiagnosisAgent:
             diagnosis = deterministic
 
         duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        fallback_note = (
+            f" LLM fallback ({llm_meta.error_category}: {llm_meta.failure_reason}, retries={llm_meta.retry_count})."
+            if llm_meta.failure_reason
+            else ""
+        )
+        effective_source = (
+            "FALLBACK" if llm_meta.failure_reason else snapshot.data_source.value
+        )
         record = AgentExecutionRecord(
             agent_name=self.name,
             current_task="Correlate metrics, logs, and dependencies to diagnose root cause",
@@ -83,10 +92,21 @@ class RootCauseDiagnosisAgent:
             findings=(
                 f"Probable root cause: {diagnosis.probable_root_cause} "
                 f"(component={diagnosis.affected_component}, mode={diagnosis.reasoning_mode})."
+                f"{fallback_note}"
             ),
             execution_timestamp=utc_now_iso(),
             duration_ms=duration_ms,
-            output=diagnosis.model_dump(),
+            retry_count=llm_meta.retry_count,
+            model_name=llm_meta.model_name,
+            failure_reason=llm_meta.failure_reason,
+            data_source=effective_source,
+            output={
+                **diagnosis.model_dump(),
+                "llm_retry_count": llm_meta.retry_count,
+                "llm_error_category": llm_meta.error_category,
+                "llm_failure_reason": llm_meta.failure_reason,
+                "llm_duration_ms": llm_meta.duration_ms,
+            },
         )
         return diagnosis, record
 

@@ -6,7 +6,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,7 +30,12 @@ class AppSettings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: int = 8000
     cors_origins: list[str] = Field(
-        default_factory=lambda: ["http://localhost:8501", "http://127.0.0.1:8501"]
+        default_factory=lambda: [
+            "http://localhost:8501",
+            "http://127.0.0.1:8501",
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+        ]
     )
 
     database_path: str = str(BASE_DIR / "data" / "rootcause_incidents.db")
@@ -83,11 +88,38 @@ class AppSettings(BaseSettings):
     llm_model: str = "llama3.1"
     llm_api_key: str = ""
     ollama_base_url: str = "http://localhost:11434"
-    llm_timeout_seconds: float = Field(default=12.0, ge=1.0, le=60.0)
+    llm_timeout_seconds: float = Field(default=30.0, ge=1.0, le=120.0)
     llm_max_retries: int = Field(default=2, ge=0, le=4)
+    llm_retry_backoff_seconds: float = Field(default=0.5, ge=0.05, le=10.0)
 
-    agent_timeout_seconds: float = Field(default=15.0, ge=1.0, le=120.0)
+    agent_timeout_seconds: float = Field(default=90.0, ge=1.0, le=300.0)
     ui_theme: Literal["light", "dark"] = "dark"
+
+    def worst_case_llm_duration_seconds(self) -> float:
+        """Compute worst-case total LLM duration across all attempts plus exponential backoff."""
+        attempts = self.llm_max_retries + 1
+        backoff_total = sum(self.llm_retry_backoff_seconds * (2**i) for i in range(self.llm_max_retries))
+        return round(attempts * self.llm_timeout_seconds + backoff_total, 2)
+
+    def effective_llm_deadline_seconds(self) -> float:
+        """Bound total LLM execution strictly within the agent timeout budget (10% safety margin)."""
+        return round(max(1.0, min(self.agent_timeout_seconds * 0.9, self.worst_case_llm_duration_seconds())), 2)
+
+    @model_validator(mode="after")
+    def validate_timeout_budget(self) -> "AppSettings":
+        """Warn if configured agent timeout is smaller than worst-case LLM retry budget."""
+        import logging
+
+        worst_case = self.worst_case_llm_duration_seconds()
+        if self.agent_timeout_seconds < worst_case:
+            logging.getLogger(__name__).warning(
+                "Timeout budget warning: agent_timeout_seconds (%.1fs) < worst-case LLM retry duration (%.1fs). "
+                "LLM retries will be capped at %.1fs.",
+                self.agent_timeout_seconds,
+                worst_case,
+                self.effective_llm_deadline_seconds(),
+            )
+        return self
 
     @field_validator("read_only_mode")
     @classmethod

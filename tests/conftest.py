@@ -30,6 +30,10 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             "target_ranges": {},
             "llm_provider": "deterministic",
             "llm_api_key": "",
+            "llm_timeout_seconds": 30.0,
+            "llm_max_retries": 2,
+            "llm_retry_backoff_seconds": 0.5,
+            "agent_timeout_seconds": 90.0,
         }
     )
     monkeypatch.setattr(settings_manager._settings, "database_path", str(test_db))

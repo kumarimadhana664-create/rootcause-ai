@@ -1,0 +1,141 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --rc-bg: #0b0f19;
+  --rc-surface: #111827;
+  --rc-elevated: #182131;
+  --rc-border: #263247;
+  --rc-primary: #8b5cf6;
+  --rc-secondary: #06b6d4;
+  --rc-success: #10b981;
+  --rc-warning: #f59e0b;
+  --rc-danger: #ef4444;
+  --rc-text: #f8fafc;
+  --rc-muted: #94a3b8;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background-color: var(--rc-bg);
+  color: var(--rc-text);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.rc-ambient-bg {
+  background-color: #0b0f19;
+  background-image:
+    radial-gradient(circle at 12% 10%, rgba(139, 92, 246, 0.10), transparent 36%),
+    radial-gradient(circle at 88% 82%, rgba(6, 182, 212, 0.08), transparent 38%),
+    linear-gradient(rgba(38, 50, 71, 0.16) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(38, 50, 71, 0.16) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 44px 44px, 44px 44px;
+}
+
+@keyframes rc-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes rc-spin-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes rc-pulse-soft {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes rc-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes rc-edge-flow {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.rc-spin-slow {
+  animation: rc-spin-slow 6s linear infinite;
+}
+
+.rc-spin-reverse {
+  animation: rc-spin-reverse 4.5s linear infinite;
+}
+
+.rc-pulse-soft {
+  animation: rc-pulse-soft 2.6s ease-in-out infinite;
+}
+
+.rc-shimmer {
+  background: linear-gradient(90deg, #111827 25%, #1d283d 50%, #111827 75%);
+  background-size: 200% 100%;
+  animation: rc-shimmer 1.5s linear infinite;
+}
+
+.rc-edge-animated {
+  stroke-dasharray: 6 6;
+  animation: rc-edge-flow 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rc-spin-slow,
+  .rc-spin-reverse,
+  .rc-pulse-soft,
+  .rc-shimmer,
+  .rc-edge-animated {
+    animation: none !important;
+  }
+}
+
+.react-flow__controls button {
+  background-color: #182131 !important;
+  border-color: #263247 !important;
+  color: #f8fafc !important;
+}
+
+.react-flow__controls button:hover {
+  background-color: #223047 !important;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0b0f19;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #263247;
+  border-radius: 999px;
+}
