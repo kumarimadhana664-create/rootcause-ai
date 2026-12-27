@@ -46,11 +46,15 @@ def render_auth_page(theme_mode: Literal["light", "dark"] = "dark") -> None:
             """
             <div class="rc-auth-brand-panel">
                 <div class="rc-auth-logo-row">
-                    <div class="rc-auth-logo-tile">RC</div>
+                    <div class="rc-auth-logo-wrap">
+                        <span class="rc-auth-logo-halo" aria-hidden="true"></span>
+                        <div class="rc-auth-logo-tile">RC</div>
+                    </div>
                     <div>
                         <h1 class="rc-auth-title">ROOTCAUSE AI</h1>
-                        <div style="font-size:0.78rem;color:#38BDF8;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;">
-                            Incident Detection &amp; Diagnosis
+                        <div style="font-size:0.78rem;color:#38BDF8;font-weight:600;letter-spacing:0.05em;text-transform:uppercase;display:flex;align-items:center;gap:6px;">
+                            <span class="rc-status-dot is-active" aria-hidden="true"></span>
+                            AI Incident Command Center · v2.0
                         </div>
                     </div>
                 </div>

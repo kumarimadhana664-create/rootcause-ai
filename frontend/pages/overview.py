@@ -11,6 +11,7 @@ import streamlit as st
 from frontend.api_client import api_client
 from frontend.components.charts import make_timeseries_chart
 from frontend.components.sample_data import seed_sample_diagnoses
+from frontend.components.ui import render_agent_pipeline_cards, render_agent_scanner
 from frontend.styles.theme import get_theme_tokens
 
 
@@ -203,6 +204,24 @@ def render_overview(theme_mode: Literal["light", "dark"] = "dark") -> None:
 
     # Round 2 8-Stage Workflow Progress
     stages = _build_workflow_stages(latest_inc, latest_pkg, bool(latest_metrics))
+    latest_execs = latest_inc.get("agent_executions", []) if latest_inc else []
+    if latest_execs:
+        statuses = {str(ex.get("execution_status", "")).lower() for ex in latest_execs}
+        sources = {str(ex.get("data_source", "")).upper() for ex in latest_execs}
+        if statuses & {"failed", "timed_out"}:
+            ov_state, ov_title, ov_badge = "failed", "Latest investigation recorded agent failure(s)", "FAILED"
+        elif "FALLBACK" in sources or (statuses & {"fallback", "partial"}):
+            ov_state, ov_title, ov_badge = "fallback", "Latest investigation completed with partial / fallback data", "FALLBACK"
+        else:
+            ov_state, ov_title, ov_badge = "completed", "5-Agent Command Center Ready — Latest Pipeline Completed", "COMPLETED"
+        ov_sub = f"Incident {latest_inc['incident_id']} · {len(latest_execs)} agents reported · Source: {data_source}"
+    else:
+        ov_state, ov_title, ov_badge = "idle", "5-Agent Command Center Ready", "AWAITING RUN"
+        ov_sub = "Run a 5-agent investigation below or load simulated sample data to inspect real outputs."
+    render_agent_scanner(state=ov_state, title=ov_title, subtitle=ov_sub, badge_label=ov_badge)
+    if latest_execs:
+        render_agent_pipeline_cards(latest_execs)
+
     st.markdown('<div class="rc-panel"><div class="rc-panel-title"><span>Round 2 Workflow Progress</span><span style="font-weight:400;color:' + t["text_muted"] + ';font-size:0.78rem;">Stops at Pending Approval (No Execution)</span></div>', unsafe_allow_html=True)
     step_html_parts = ['<div class="rc-stepper">']
     for s in stages:

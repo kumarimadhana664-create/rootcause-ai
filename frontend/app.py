@@ -245,10 +245,10 @@ st.markdown(
             <span class="rc-brand-sub">Env: {env_escaped}</span>
         </div>
         <div class="rc-topbar-meta">
-            <span class="rc-pill rc-pill-readonly">READ-ONLY</span>
-            <span class="rc-pill {source_pill_class}">{source_label}</span>
+            <span class="rc-pill rc-pill-readonly"><span class="rc-status-dot is-ok" aria-hidden="true"></span>READ-ONLY</span>
+            <span class="rc-pill {source_pill_class}"><span class="rc-status-dot {'is-ok' if settings.get('monitoring_mode') == 'prometheus' else 'is-warn'}" aria-hidden="true"></span>{source_label}</span>
             <span class="rc-pill {conn_pill_class}">{conn_label}</span>
-            <span class="rc-pill {alert_pill_class}">Active: {active_count} ({critical_count} Crit.)</span>
+            <span class="rc-pill {alert_pill_class}"><span class="rc-status-dot {'is-danger' if critical_count > 0 else ('is-warn' if active_count > 0 else 'is-ok')}" aria-hidden="true"></span>Active: {active_count} ({critical_count} Crit.)</span>
             <span class="rc-pill">{user_escaped} · {role_escaped}</span>
         </div>
     </div>

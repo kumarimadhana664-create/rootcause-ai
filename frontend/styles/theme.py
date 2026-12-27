@@ -75,15 +75,44 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
         color: {t["text"]};
     }}
 
-    .stApp {{
-        background-color: {t["bg"]};
+    .stApp,
+    [data-testid="stAppViewContainer"] {{
+        background-color: {t["bg"]} !important;
         background-image:
-            radial-gradient(circle at 12% 14%, rgba(99, 102, 241, 0.12), transparent 38%),
-            radial-gradient(circle at 88% 18%, rgba(56, 189, 248, 0.08), transparent 34%),
-            radial-gradient(circle at 52% 96%, rgba(139, 92, 246, 0.07), transparent 40%),
-            linear-gradient(rgba(148, 163, 184, 0.03) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
-        background-size: auto, auto, auto, 44px 44px, 44px 44px;
+            radial-gradient(ellipse 68% 45% at 12% 10%, rgba(99, 102, 241, 0.22), transparent 62%),
+            radial-gradient(ellipse 58% 42% at 88% 14%, rgba(56, 189, 248, 0.16), transparent 60%),
+            radial-gradient(ellipse 60% 45% at 50% 98%, rgba(139, 92, 246, 0.14), transparent 62%),
+            linear-gradient(rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px) !important;
+        background-size: auto, auto, auto, 42px 42px, 42px 42px !important;
+        background-attachment: fixed !important;
+    }}
+
+    [data-testid="stMain"],
+    .main {{
+        background: transparent !important;
+    }}
+
+    @keyframes rcAuroraShift {{
+        0%, 100% {{ opacity: 0.72; transform: translate3d(0, 0, 0) scale(1); }}
+        50% {{ opacity: 1; transform: translate3d(0, -10px, 0) scale(1.03); }}
+    }}
+
+    [data-testid="stAppViewContainer"]::before {{
+        content: "";
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 0;
+        background:
+            radial-gradient(circle at 22% 18%, rgba(99, 102, 241, 0.14), transparent 34%),
+            radial-gradient(circle at 78% 26%, rgba(56, 189, 248, 0.11), transparent 32%);
+        animation: rcAuroraShift 12s ease-in-out infinite;
+    }}
+
+    .block-container {{
+        position: relative;
+        z-index: 1;
     }}
 
     /* Enterprise motion keyframes (strictly state-driven & reduced-motion safe) */
@@ -189,9 +218,10 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
     }}
 
     section[data-testid="stSidebar"] .stRadio label:has(input:checked) {{
-        background-color: {t["accent_soft"]};
+        background: linear-gradient(90deg, rgba(99, 102, 241, 0.22) 0%, rgba(56, 189, 248, 0.10) 100%);
         color: {t["accent"]};
-        border-color: rgba(56, 189, 248, 0.28);
+        border-color: rgba(56, 189, 248, 0.38);
+        box-shadow: inset 3px 0 0 #38BDF8, 0 2px 10px rgba(56, 189, 248, 0.12);
         font-weight: 600;
     }}
 
@@ -238,12 +268,14 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
         align-items: center;
         justify-content: space-between;
         gap: 12px;
-        background-color: {t["surface"]};
-        border: 1px solid {t["border"]};
-        border-radius: 8px;
-        padding: 10px 16px;
+        background: linear-gradient(135deg, rgba(21, 31, 50, 0.92) 0%, rgba(15, 23, 42, 0.94) 100%);
+        backdrop-filter: blur(12px);
+        border: 1px solid rgba(99, 102, 241, 0.26);
+        border-radius: 12px;
+        padding: 11px 16px;
         margin-bottom: 16px;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        animation: rcFadeUp 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
     }}
 
     .rc-brand {{
@@ -253,11 +285,12 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
     }}
 
     .rc-brand-mark {{
-        width: 26px;
-        height: 26px;
-        border-radius: 6px;
-        background-color: {t["accent_secondary"]};
-        border: 1px solid {t["accent"]};
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: linear-gradient(135deg, #6366F1 0%, #8B5CF6 55%, #38BDF8 100%);
+        border: 1px solid rgba(139, 92, 246, 0.65);
+        box-shadow: 0 0 16px rgba(99, 102, 241, 0.45);
         color: #FFFFFF;
         font-weight: 700;
         font-size: 0.76rem;
@@ -910,12 +943,26 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
 
     /* Auth split-screen brand panel & segmented pill toggle */
     .rc-auth-brand-panel {{
-        background: linear-gradient(160deg, #111A2E 0%, #0E1629 100%);
-        border: 1px solid #24344D;
-        border-radius: 14px;
+        position: relative;
+        overflow: hidden;
+        background: linear-gradient(155deg, rgba(17, 26, 46, 0.96) 0%, rgba(11, 18, 34, 0.98) 100%);
+        backdrop-filter: blur(14px);
+        border: 1px solid rgba(99, 102, 241, 0.34);
+        border-radius: 16px;
         padding: 36px 32px;
-        margin-top: 2.2rem;
-        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+        margin-top: 2.0rem;
+        box-shadow: 0 18px 46px rgba(0, 0, 0, 0.38), 0 0 40px rgba(99, 102, 241, 0.12);
+        animation: rcFadeUp 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }}
+
+    .rc-auth-brand-panel::before {{
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 3px;
+        background: linear-gradient(90deg, #6366F1 0%, #8B5CF6 45%, #38BDF8 100%);
     }}
 
     .rc-auth-logo-row {{
@@ -925,11 +972,32 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
         margin-bottom: 18px;
     }}
 
+    .rc-auth-logo-wrap {{
+        position: relative;
+        width: 56px;
+        height: 56px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }}
+
+    .rc-auth-logo-halo {{
+        position: absolute;
+        inset: -3px;
+        border-radius: 16px;
+        border: 1.5px solid transparent;
+        border-top-color: #6366F1;
+        border-right-color: #38BDF8;
+        animation: rcRadarSpin 5s linear infinite;
+        opacity: 0.85;
+    }}
+
     .rc-auth-logo-tile {{
         width: 46px;
         height: 46px;
         border-radius: 12px;
-        background: linear-gradient(135deg, #6366F1 0%, #8B5CF6 100%);
+        background: linear-gradient(135deg, #6366F1 0%, #8B5CF6 60%, #38BDF8 100%);
         color: #FFFFFF;
         font-weight: 700;
         font-size: 1.1rem;
@@ -937,6 +1005,7 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
         align-items: center;
         justify-content: center;
         letter-spacing: 0.03em;
+        box-shadow: 0 0 24px rgba(99, 102, 241, 0.48);
         flex-shrink: 0;
     }}
 
@@ -969,10 +1038,19 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
         display: flex;
         align-items: flex-start;
         gap: 12px;
-        background-color: #16233C;
+        background-color: rgba(22, 35, 60, 0.86);
         border: 1px solid #24344D;
         border-radius: 10px;
         padding: 11px 14px;
+        transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+        animation: rcFadeUp 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }}
+    .rc-auth-feature:nth-child(2) {{ animation-delay: 0.08s; }}
+    .rc-auth-feature:nth-child(3) {{ animation-delay: 0.16s; }}
+    .rc-auth-feature:hover {{
+        transform: translateX(4px);
+        border-color: rgba(56, 189, 248, 0.45);
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
     }}
 
     .rc-auth-feature-dot {{
@@ -1007,12 +1085,25 @@ def inject_enterprise_css(mode: Literal["light", "dark"] = "dark") -> str:
     }}
 
     .rc-auth-form-card {{
-        background-color: #111A2E;
-        border: 1px solid #24344D;
-        border-radius: 14px;
+        position: relative;
+        overflow: hidden;
+        background: linear-gradient(160deg, rgba(17, 26, 46, 0.96) 0%, rgba(15, 23, 42, 0.98) 100%);
+        backdrop-filter: blur(14px);
+        border: 1px solid rgba(56, 189, 248, 0.28);
+        border-radius: 16px;
         padding: 24px 26px 10px 26px;
-        margin-top: 2.2rem;
-        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
+        margin-top: 2.0rem;
+        box-shadow: 0 18px 46px rgba(0, 0, 0, 0.36), 0 0 36px rgba(56, 189, 248, 0.08);
+        animation: rcFadeUp 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }}
+    .rc-auth-form-card::before {{
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 3px;
+        background: linear-gradient(90deg, #38BDF8 0%, #6366F1 100%);
     }}
 
     .rc-auth-setup-note {{
