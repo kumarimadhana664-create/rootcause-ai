@@ -90,7 +90,7 @@ def render_auth_page(theme_mode: Literal["light", "dark"] = "dark") -> None:
                         <div>
                             <div class="rc-auth-feature-title">Human approval before action</div>
                             <div class="rc-auth-feature-desc">
-                                Generates risk, validation, and rollback packages. Zero automated infrastructure changes.
+                                Generates risk, impact, validation, and rollback packages. Stops at Pending Approval with zero automated infrastructure changes.
                             </div>
                         </div>
                     </div>
@@ -222,6 +222,12 @@ def render_auth_page(theme_mode: Literal["light", "dark"] = "dark") -> None:
         algo = str(auth_status.get("hash_algorithm", "argon2id")).capitalize()
         st.markdown(
             f"""
+            <div class="rc-auth-setup-note" style="margin-top:12px;background-color:rgba(99,102,241,0.08);border-color:rgba(99,102,241,0.28);">
+                <strong>Level 01 + Level 02 Evaluator Guide:</strong> Includes 5-agent detection &amp; root-cause
+                diagnosis, evidence-backed remediation, 8-dimension risk &amp; impact analysis, metric-aware
+                validation, per-recommendation rollback, and a mandatory Human Approval Gate
+                (<code>NOT_EXECUTED_HUMAN_APPROVAL_GATE_ACTIVE</code>).
+            </div>
             <div class="rc-auth-footer">
                 Secured with {algo} password hashing · Brute-force protection enabled<br>
                 © ROOTCAUSE AI · Read-Only Monitoring Platform
