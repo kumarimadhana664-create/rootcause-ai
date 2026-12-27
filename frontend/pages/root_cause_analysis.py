@@ -11,6 +11,7 @@ import streamlit as st
 from frontend.api_client import api_client
 from frontend.components.charts import make_confidence_breakdown_chart
 from frontend.components.sample_data import render_guided_empty_state
+from frontend.components.visuals import render_confidence_gauge
 from frontend.styles.theme import get_theme_tokens
 
 
@@ -79,39 +80,38 @@ def render_root_cause_analysis(theme_mode: Literal["light", "dark"] = "light") -
     conf = inc["confidence_score"]
     conf_color = t["success"] if conf >= 75 else (t["warning"] if conf >= 45 else t["danger"])
 
-    # Incident Summary Strip
-    st.markdown(
-        f"""
-        <div class="rc-kpi-strip">
-            <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">Incident ID</div>
-                <div class="rc-kpi-value">{html.escape(str(inc["incident_id"]))}</div>
-                <div class="rc-kpi-sub">{html.escape(str(inc["incident_timestamp"][:19]))} UTC</div>
+    # Incident Summary Strip + Animated Confidence Gauge
+    g_col, s_col = st.columns([1.05, 2.55])
+    with g_col:
+        render_confidence_gauge(conf, label="Root-Cause Confidence")
+    with s_col:
+        st.markdown(
+            f"""
+            <div class="rc-kpi-strip" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:0;">
+                <div class="rc-kpi-cell">
+                    <div class="rc-kpi-label">Incident ID</div>
+                    <div class="rc-kpi-value" style="font-size:1.0rem;">{html.escape(str(inc["incident_id"]))}</div>
+                    <div class="rc-kpi-sub">{html.escape(str(inc["incident_timestamp"][:19]))} UTC</div>
+                </div>
+                <div class="rc-kpi-cell">
+                    <div class="rc-kpi-label">Severity</div>
+                    <div class="rc-kpi-value" style="color:{sev_color};">{html.escape(str(sev))}</div>
+                    <div class="rc-kpi-sub">Status: {html.escape(str(inc["diagnosis_status"]).upper())}</div>
+                </div>
+                <div class="rc-kpi-cell">
+                    <div class="rc-kpi-label">Affected Service</div>
+                    <div class="rc-kpi-value" style="font-size:0.95rem;">{html.escape(str(inc["affected_service"]))}</div>
+                    <div class="rc-kpi-sub">{html.escape(str(inc["affected_component"]))}</div>
+                </div>
+                <div class="rc-kpi-cell">
+                    <div class="rc-kpi-label">Telemetry Source</div>
+                    <div class="rc-kpi-value" style="font-size:0.95rem;">{html.escape(str(inc["data_source"]))}</div>
+                    <div class="rc-kpi-sub">Mode: {html.escape(str(inc.get("reasoning_mode", "deterministic")))}</div>
+                </div>
             </div>
-            <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">Severity</div>
-                <div class="rc-kpi-value" style="color:{sev_color};">{html.escape(str(sev))}</div>
-                <div class="rc-kpi-sub">Status: {html.escape(str(inc["diagnosis_status"]).upper())}</div>
-            </div>
-            <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">Affected Service</div>
-                <div class="rc-kpi-value" style="font-size:1.0rem;">{html.escape(str(inc["affected_service"]))}</div>
-                <div class="rc-kpi-sub">{html.escape(str(inc["affected_component"]))}</div>
-            </div>
-            <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">Confidence Score</div>
-                <div class="rc-kpi-value" style="color:{conf_color};">{int(conf)}/100</div>
-                <div class="rc-kpi-sub">Mode: {html.escape(str(inc.get("reasoning_mode", "deterministic")))}</div>
-            </div>
-            <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">Telemetry Source</div>
-                <div class="rc-kpi-value" style="font-size:1.0rem;">{html.escape(str(inc["data_source"]))}</div>
-                <div class="rc-kpi-sub">READ-ONLY Verified</div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+            """,
+            unsafe_allow_html=True,
+        )
 
     # Visual Causal Chain: Anomaly -> Investigation -> Evidence -> Root Cause
     anom_summary = ", ".join(

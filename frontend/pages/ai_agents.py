@@ -8,7 +8,8 @@ import pandas as pd
 import streamlit as st
 
 from frontend.api_client import api_client
-from frontend.components.ui import render_agent_pipeline_cards, render_agent_scanner
+from frontend.components.ui import render_agent_scanner
+from frontend.components.visuals import render_interactive_agent_graph
 
 
 def render_ai_agents(theme_mode: Literal["light", "dark"] = "light") -> None:
@@ -100,7 +101,7 @@ def render_ai_agents(theme_mode: Literal["light", "dark"] = "light") -> None:
             subtitle=f"{len(latest_executions)} agent execution record(s) · Total duration: {total_ms:.1f} ms · Real backend telemetry only",
             badge_label=pipe_badge,
         )
-        render_agent_pipeline_cards(latest_executions)
+        render_interactive_agent_graph(latest_executions)
 
         summary_df = pd.DataFrame(
             [

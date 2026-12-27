@@ -11,7 +11,7 @@ import streamlit as st
 from frontend.api_client import api_client
 from frontend.components.charts import make_timeseries_chart
 from frontend.components.sample_data import seed_sample_diagnoses
-from frontend.components.ui import render_agent_pipeline_cards, render_agent_scanner
+from frontend.components.visuals import render_command_hero, render_interactive_agent_graph
 from frontend.styles.theme import get_theme_tokens
 
 
@@ -133,27 +133,8 @@ def render_overview(theme_mode: Literal["light", "dark"] = "dark") -> None:
         unsafe_allow_html=True,
     )
 
-    # Prominent safety & data-source strip
-    src_badge = (
-        '<span class="rc-badge rc-badge-low" style="display:inline-flex;align-items:center;gap:5px;"><span class="rc-status-dot is-ok" aria-hidden="true"></span>REAL (Prometheus GET)</span>'
-        if data_source == "REAL"
-        else '<span class="rc-badge rc-badge-medium" style="display:inline-flex;align-items:center;gap:5px;"><span class="rc-status-dot is-warn" aria-hidden="true"></span>SIMULATED DEMO DATA</span>'
-    )
     app_status_text = latest_pkg.get("approval_status", "No Package") if latest_pkg else "No Package Yet"
-    app_badge_cls = "rc-badge-medium" if app_status_text == "Pending Approval" else "rc-badge-low"
-    st.markdown(
-        f"""
-        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px;">
-            <span class="rc-pill rc-pill-readonly"><span class="rc-status-dot is-ok" aria-hidden="true"></span>READ-ONLY MODE — ZERO INFRASTRUCTURE CHANGES</span>
-            {src_badge}
-            <span class="rc-badge {app_badge_cls}">Approval Gate: {html.escape(str(app_status_text))}</span>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
     health = str(overview.get("overall_health", "UNKNOWN"))
-    health_color = t["success"] if health == "HEALTHY" else (t["warning"] if health == "DEGRADED" else t["danger"])
     total_inc = overview.get("total_incidents", 0)
     active_inc = overview.get("active_incidents", 0)
     resolved_inc = overview.get("resolved_incidents", 0)
@@ -168,35 +149,27 @@ def render_overview(theme_mode: Literal["light", "dark"] = "dark") -> None:
         else ("DEGRADED" if (db_conn is not None and db_conn >= 75) else ("HEALTHY" if db_conn is not None else "N/A"))
     )
 
-    # Row 1 KPIs: Incident & Approval posture
+    render_command_hero(
+        health=health,
+        data_source=data_source,
+        total_incidents=int(total_inc),
+        active_incidents=int(active_inc),
+        critical_incidents=int(crit_inc),
+        pending_approvals=int(pending_app),
+        approval_status=str(app_status_text),
+        latest_incident_id=latest_inc.get("incident_id") if latest_inc else None,
+        latest_confidence=int(latest_inc["confidence_score"]) if (latest_inc and latest_inc.get("confidence_score") is not None) else None,
+    )
+
+    # Compact operational telemetry metadata row (no duplicate KPIs)
     st.markdown(
         f"""
-        <div class="rc-kpi-strip">
-            <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">System Health</div>
-                <div class="rc-kpi-value" style="color:{health_color};">{html.escape(health)}</div>
-                <div class="rc-kpi-sub">Uptime: {uptime_s:.0f}s (runtime)</div>
-            </div>
-            <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">Total / Active</div>
-                <div class="rc-kpi-value">{total_inc} / {active_inc}</div>
-                <div class="rc-kpi-sub">Resolved: {resolved_inc}</div>
-            </div>
-            <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">Critical Incidents</div>
-                <div class="rc-kpi-value" style="color:{t['danger'] if crit_inc else t['text']};">{crit_inc}</div>
-                <div class="rc-kpi-sub">Anomalies: {overview.get("total_anomalies_detected", 0)}</div>
-            </div>
-            <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">Pending Approvals</div>
-                <div class="rc-kpi-value" style="color:{t['warning'] if pending_app else t['text']};">{pending_app}</div>
-                <div class="rc-kpi-sub">Approved (Not Exec.): {approved_rec}</div>
-            </div>
-            <div class="rc-kpi-cell">
-                <div class="rc-kpi-label">Database Health</div>
-                <div class="rc-kpi-value" style="font-size:1.05rem;">{db_health_label}</div>
-                <div class="rc-kpi-sub">Pool: {_fmt_metric(db_conn, '%')} | Lat: {_fmt_metric(latest_metrics.get('db_latency_ms'), ' ms')}</div>
-            </div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:4px 0 12px 0;font-size:0.78rem;color:{t['text_muted']};">
+            <span class="rc-pill rc-pill-readonly"><span class="rc-status-dot is-ok" aria-hidden="true"></span>READ-ONLY MODE — ZERO INFRASTRUCTURE CHANGES</span>
+            <span class="rc-pill">Uptime: {uptime_s:.0f}s</span>
+            <span class="rc-pill">Resolved: {resolved_inc}</span>
+            <span class="rc-pill">Approved (Not Exec.): {approved_rec}</span>
+            <span class="rc-pill">DB Health: {db_health_label} · Pool: {_fmt_metric(db_conn, '%')} · Lat: {_fmt_metric(latest_metrics.get('db_latency_ms'), ' ms')}</span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -206,21 +179,7 @@ def render_overview(theme_mode: Literal["light", "dark"] = "dark") -> None:
     stages = _build_workflow_stages(latest_inc, latest_pkg, bool(latest_metrics))
     latest_execs = latest_inc.get("agent_executions", []) if latest_inc else []
     if latest_execs:
-        statuses = {str(ex.get("execution_status", "")).lower() for ex in latest_execs}
-        sources = {str(ex.get("data_source", "")).upper() for ex in latest_execs}
-        if statuses & {"failed", "timed_out"}:
-            ov_state, ov_title, ov_badge = "failed", "Latest investigation recorded agent failure(s)", "FAILED"
-        elif "FALLBACK" in sources or (statuses & {"fallback", "partial"}):
-            ov_state, ov_title, ov_badge = "fallback", "Latest investigation completed with partial / fallback data", "FALLBACK"
-        else:
-            ov_state, ov_title, ov_badge = "completed", "5-Agent Command Center Ready — Latest Pipeline Completed", "COMPLETED"
-        ov_sub = f"Incident {latest_inc['incident_id']} · {len(latest_execs)} agents reported · Source: {data_source}"
-    else:
-        ov_state, ov_title, ov_badge = "idle", "5-Agent Command Center Ready", "AWAITING RUN"
-        ov_sub = "Run a 5-agent investigation below or load simulated sample data to inspect real outputs."
-    render_agent_scanner(state=ov_state, title=ov_title, subtitle=ov_sub, badge_label=ov_badge)
-    if latest_execs:
-        render_agent_pipeline_cards(latest_execs)
+        render_interactive_agent_graph(latest_execs)
 
     st.markdown('<div class="rc-panel"><div class="rc-panel-title"><span>Round 2 Workflow Progress</span><span style="font-weight:400;color:' + t["text_muted"] + ';font-size:0.78rem;">Stops at Pending Approval (No Execution)</span></div>', unsafe_allow_html=True)
     step_html_parts = ['<div class="rc-stepper">']
