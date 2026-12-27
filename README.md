@@ -2,6 +2,8 @@
 
 **Autonomous Multi-Agent Incident Detection, Root-Cause Diagnosis & Human-Gated Remediation Planning Platform (READ-ONLY)**
 
+**Live Streamlit Demo:** https://rootcause-ai-ch4jwaf4pjersmjszpxax3.streamlit.app/
+
 ROOTCAUSE AI observes live or simulated system telemetry, detects statistical and multivariate anomalies, coordinates a five-agent LangGraph investigation pipeline, identifies probable root causes with transparent evidence-weighted scoring, and generates Round 2 remediation approval packages — including 8-dimension risk assessment, validation criteria, and rollback planning — all under a **strictly READ-ONLY monitoring boundary** with Argon2id authentication, Role-Based Access Control (RBAC), and a **mandatory Human Approval Gate** that stops at `Pending Approval` with zero infrastructure execution.
 
 > **Demonstration & External Integration Notice:**
@@ -89,8 +91,10 @@ Modern distributed services emit high-volume metrics, logs, and infrastructure e
 - **Monitoring**: Built-in `SIMULATED` telemetry generator + GET-only Prometheus HTTP client
 - **Security & Auth**: Argon2id (`argon2-cffi`), SHA-256 hashed opaque tokens, refresh token rotation + reuse detection, CSRF double-submit middleware, SSRF + DNS-rebinding validation, sliding-window rate limiting
 - **Database**: SQLite (`WAL` mode)
-- **Frontend**: Streamlit, Plotly (enterprise dark & light themes, responsive layout)
-- **Reporting & Testing**: ReportLab (PDF), RFC-4180 CSV export, Pytest, GitHub Actions CI
+- **Primary Frontend (Streamlit Cloud)**: Streamlit, Plotly, native animated Command Center hero (particle canvas, dual-ring AI Core orb, real count-up KPIs), interactive clickable 5-agent neural pipeline graph, animated radial confidence gauge, enterprise dark/light themes, `prefers-reduced-motion` support
+- **Optional React Command Center (`web/`)**: React, TypeScript, Vite, Tailwind CSS, Framer Motion, React Flow, Recharts (separate frontend wired to the same FastAPI backend)
+- **Resilience & Timeouts**: Configurable `LLM_TIMEOUT_SECONDS=30.0`, `AGENT_TIMEOUT_SECONDS=90.0`, bounded execution deadline, exponential backoff for transient errors (`timeout`, `429`, `5xx`), no retry on permanent errors (`400`, `401`, `403`, `404`, `422`), secret-safe structured logging, partial evidence preservation
+- **Reporting & Testing**: ReportLab (PDF), RFC-4180 CSV export, Pytest (**86 passing tests**), GitHub Actions CI
 
 ---
 
@@ -133,12 +137,18 @@ Copy-Item .env.example .env
 python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-**Terminal 2 — Streamlit Frontend**
+**Terminal 2 — Streamlit Frontend (Primary Live UI)**
 ```powershell
 python -m streamlit run frontend/app.py
 ```
 
-Open `http://localhost:8501`. On first launch, register the initial account (assigned **Admin**); subsequent self-registrations receive **Viewer** (or disable public registration via `ALLOW_PUBLIC_REGISTRATION=false`).
+**Optional Terminal 3 — React Command Center (`web/`)**
+```powershell
+cd web
+npm install
+npm run dev
+```
+Open `http://localhost:8501` (Streamlit) or `http://localhost:5173` (React Command Center). On first launch, register the initial account (assigned **Admin**); subsequent self-registrations receive **Viewer** (or disable public registration via `ALLOW_PUBLIC_REGISTRATION=false`).
 
 ---
 
@@ -168,6 +178,8 @@ Open `http://localhost:8501`. On first launch, register the initial account (ass
 python -m pytest -v
 python -m compileall -q backend frontend tests
 ```
+
+Latest verified result: **86/86 tests passing** (`compileall` exit code `0`).
 
 Tests cover:
 - HTTP `401`/`403`/`404`/`500` errors never triggering local fallback in `frontend/api_client.py`

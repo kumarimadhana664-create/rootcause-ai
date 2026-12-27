@@ -158,15 +158,16 @@ with st.sidebar:
         unsafe_allow_html=True,
     )
     st.divider()
-    current_idx = PAGES.index(active_page)
-    selected_page = st.radio(
-        "Navigation",
-        options=PAGES,
-        index=current_idx,
-        label_visibility="collapsed",
-        key="sidebar_nav_radio",
-        on_change=_on_sidebar_nav_change,
-    )
+    radio_kwargs = {
+        "label": "Navigation",
+        "options": PAGES,
+        "label_visibility": "collapsed",
+        "key": "sidebar_nav_radio",
+        "on_change": _on_sidebar_nav_change,
+    }
+    if "sidebar_nav_radio" not in st.session_state:
+        radio_kwargs["index"] = PAGES.index(active_page)
+    selected_page = st.radio(**radio_kwargs)
     if selected_page != st.session_state["nav_page"]:
         st.session_state["nav_page"] = selected_page
 
