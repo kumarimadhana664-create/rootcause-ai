@@ -18,16 +18,31 @@ ROOTCAUSE AI observes live or simulated system telemetry, detects statistical an
 
 ## How to Evaluate — Live Demo Steps (for judges)
 
+**Live demo:** https://rootcause-ai-ch4jwaf4pjersmjszpxax3.streamlit.app/ · **Demo video (2 min 30 s):** [docs/demo/rootcause_ai_demo_v2.mp4](docs/demo/rootcause_ai_demo_v2.mp4) · **Source code:** https://github.com/kumarimadhana664-create/rootcause-ai
+
 1. Open the **live link** above and wait for the app to load (Streamlit cold start may take 20–40 seconds).
 2. **Create an account** on the login page, then **Sign In**.
-   - The sidebar/navigation does not appear on the login page by design; it appears inside the app after login.
-   - This deployment uses Streamlit's local storage for Round 2 evaluation. Register a fresh account and run the full analysis yourself. The first account created receives the **Admin** role; subsequent accounts receive **Viewer** access.
+   - The sidebar/navigation does not appear on the login page by design (`showSidebarNavigation = false` in `.streamlit/config.toml`); it appears inside the app after login.
+   - Register a fresh account and run the full analysis yourself. The first account created receives the **Admin** role; subsequent accounts receive **Viewer** access.
 3. After login, use the sidebar to open **Main Dashboard**.
-4. **Run / load a 5-agent investigation.**
-5. Open the **Diagnosis**, **Risk**, and **Approval** pages from the sidebar to see the complete output.
-6. Press refresh on a results page and reopen the pages — the diagnosis remains available for the evaluator session/database.
+4. Confirm the badges `READ-ONLY`, `SIMULATED DEMO` and `HUMAN APPROVAL GATE`, then select the `db_connection_exhaustion` scenario and click **Apply Scenario** (optional — sample data can also be loaded).
+5. Click **Run 5-Agent Investigation**. Monitoring → Anomaly Detection → Investigation → Root Cause Diagnosis → Evidence & Confidence run in sequence, and the Level 2 approval package is assembled.
+6. Open **Root Cause Analysis / Diagnosis** to see the verdict (database connection pool exhaustion, 96/100 in the demo), confirmed facts vs. unverified hypotheses, and the Evidence Explorer.
+7. Open **Risk Assessment** for the 8-dimension risk and impact analysis, and **Validation & Rollback** for the metric-aware validation plan and per-recommendation rollback plan.
+8. Open **Approval Centre** and confirm the package is at `Pending Approval` with `NOT_EXECUTED_HUMAN_APPROVAL_GATE_ACTIVE` — nothing is executed.
+9. Press refresh on a results page and reopen the pages — the diagnosis, risk and approval package remain available (see "How the Streamlit Database Works" below).
 
 No production outage is needed: the built-in simulator streams healthy telemetry and an injectable incident, always labeled `SIMULATED`.
+
+### How the Streamlit Database Works (what is stored, and where)
+
+The live Streamlit app is **database-backed with a local SQLite database** — no external database server is required for evaluation.
+
+- **Database file:** `data/rootcause_incidents.db` (SQLite, WAL mode). The path is configured by `database_path` in `backend/config.py` and defaults to `<repo>/data/rootcause_incidents.db`. It is created and migrated automatically on startup (`init_database` in `backend/database/models.py`); it is intentionally not committed to git (`data/*.db` is in `.gitignore`).
+- **What is stored:** user accounts and roles (`users`, with Argon2id password hashes — never plain passwords), login sessions and failed-login attempts (`sessions`, `login_attempts` — this powers brute-force lockout), incidents (`incidents`), every agent run (`agent_runs`), metric snapshots (`metric_snapshots`), audit logs (`audit_logs`), performance samples (`performance_samples`), and approval packages and decisions (`approval_packages`, `approval_decisions`).
+- **Streamlit session state:** while you browse, Streamlit also keeps the current page, theme and sign-in tokens in `st.session_state`. On a page refresh the app reloads the latest diagnosis, risk and approval package from SQLite, so your results persist instead of disappearing.
+- **For Round 2 evaluation:** because the database starts empty on a fresh deployment, evaluators simply register their own account (first account = Admin, later accounts = Viewer) and run their own investigation. There is no pre-seeded demo account to remember, and nothing in the database can change any infrastructure — the app is read-only and stops at the human approval gate.
+- **Local run:** the same file is used locally. Run the FastAPI backend and the Streamlit frontend (Section 6); the database is created at `data/rootcause_incidents.db` on first launch. To reset the demo, stop the app and delete that file (plus any `-wal`/`-shm` files), then restart.
 
 ### Demo Video — What It Shows
 
