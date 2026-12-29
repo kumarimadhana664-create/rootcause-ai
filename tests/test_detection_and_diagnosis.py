@@ -193,3 +193,43 @@ def test_llm_invalid_incomplete_and_remediation_outputs_fall_back_safely(monkeyp
     assert diagnosis.llm_provider_used == "deterministic"
     assert "connection pool exhaustion" in diagnosis.probable_root_cause.lower()
 
+
+def test_memory_increase_not_shadowed_by_mild_cpu_shift() -> None:
+    """Regression: memory_increase must diagnose memory/heap pressure, not CPU saturation."""
+    sim = TelemetrySimulator(seed=42)
+    sim.set_scenario(ScenarioType.MEMORY_INCREASE)
+    for _ in range(8):
+        sample = sim.tick()
+    history = sim.get_history(60)
+    anomalies = anomaly_detector.detect(sample, history, sensitivity="medium")
+    snapshot, _ = monitoring_agent.run(sample_override=sample, history_override=history)
+    findings, _ = investigation_agent.run(
+        incident_id="INC-MEMREG",
+        snapshot=snapshot,
+        anomalies=anomalies,
+        logs_override=sim.get_logs(20),
+        events_override=sim.get_events(20),
+    )
+    diagnosis, _ = root_cause_agent.run(snapshot=snapshot, anomalies=anomalies, findings=findings)
+    assert "memory" in diagnosis.probable_root_cause.lower() or "heap" in diagnosis.probable_root_cause.lower()
+
+
+def test_api_latency_downstream_not_shadowed_by_mild_network_rtt() -> None:
+    """Regression: api_latency_increase with downstream PSP logs must diagnose payment-gateway latency."""
+    sim = TelemetrySimulator(seed=42)
+    sim.set_scenario(ScenarioType.API_LATENCY_INCREASE)
+    for _ in range(8):
+        sample = sim.tick()
+    history = sim.get_history(60)
+    anomalies = anomaly_detector.detect(sample, history, sensitivity="medium")
+    snapshot, _ = monitoring_agent.run(sample_override=sample, history_override=history)
+    findings, _ = investigation_agent.run(
+        incident_id="INC-APIREG",
+        snapshot=snapshot,
+        anomalies=anomalies,
+        logs_override=sim.get_logs(20),
+        events_override=sim.get_events(20),
+    )
+    diagnosis, _ = root_cause_agent.run(snapshot=snapshot, anomalies=anomalies, findings=findings)
+    assert "downstream" in diagnosis.probable_root_cause.lower() or "payment-gateway" in diagnosis.probable_root_cause.lower()
+

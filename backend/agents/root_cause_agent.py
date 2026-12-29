@@ -219,8 +219,8 @@ class RootCauseDiagnosisAgent:
                 ],
             )
 
-        # 3. CPU Spike
-        if "cpu_usage" in anom_map:
+        # 3. CPU Spike (do not shadow clear memory/heap exhaustion when CPU is below saturation)
+        if "cpu_usage" in anom_map and not ("memory_usage" in anom_map and mem_val >= 75.0 and cpu_val < 65.0):
             return RootCauseDiagnosis(
                 affected_service=snapshot.metrics.service,
                 affected_component="Application Compute / Worker Threads",
@@ -338,8 +338,11 @@ class RootCauseDiagnosisAgent:
                 ],
             )
 
-        # 7. Network Latency Increase
-        if "network_latency_ms" in anom_map:
+        # 7. Network Latency Increase (do not shadow downstream PSP/API latency when RTT is mild and logs point downstream)
+        downstream_hint = "payment-gateway" in log_blob or "psp" in log_blob or "downstream" in log_blob
+        if "network_latency_ms" in anom_map and not (
+            "api_response_time_ms" in anom_map and downstream_hint and net_lat_val < 80.0
+        ):
             return RootCauseDiagnosis(
                 affected_service="api-gateway -> checkout-api",
                 affected_component="Inter-Service Network / Cross-AZ Link",

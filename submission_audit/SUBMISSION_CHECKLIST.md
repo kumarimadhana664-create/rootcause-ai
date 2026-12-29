@@ -1,0 +1,23 @@
+# Submission Checklist
+
+- [x] Project starts cleanly and compiles (`compileall` exit code 0)
+- [x] All dependencies install cleanly (`pip check`: no broken requirements)
+- [x] No syntax errors, broken imports, or hardcoded local paths
+- [x] Registration, login, logout, Argon2id hashing, lockout verified via automated tests
+- [x] Role-Based Access Control (Admin / Engineer / Viewer) enforced server-side
+- [x] All 18 Streamlit pages pass headless `AppTest` with 0 exceptions
+- [x] All 9 simulated scenarios pass end-to-end (BUG-001 & BUG-002 fixed)
+- [x] All 5 LangGraph agents execute with bounded timeouts & truthful fallback reporting
+- [x] Anomaly detection (Z-score + IsolationForest) verified including `None` safety
+- [x] Root cause diagnosis, evidence separation, and 0–100 confidence score verified
+- [x] Level 2 recommendations, 8-dimension risk & impact, validation, and per-recommendation rollback verified
+- [x] Mandatory Human Approval Gate (`NOT_EXECUTED_HUMAN_APPROVAL_GATE_ACTIVE`) verified
+- [x] Unauthorized approval & contradictory-evidence approval blocked server-side
+- [x] SQLite persistence, audit logging, and atomic approval transactions verified
+- [x] PDF (incident + approval package) and CSV report generation verified
+- [x] Static security scan clean (0 subprocess/eval/exec/secret/SQL-fstring hits)
+- [x] Full `pytest` suite passes (see `TEST_RESULTS.md` for exact count)
+- [x] Audit deliverables generated under `submission_audit/`
+- [ ] **User action before demo:** Claim Admin & seed `db_connection_exhaustion` on live Streamlit Cloud (because ephemeral SQLite resets on redeploy)
+- [ ] **User action before demo:** Record 2–3 min backup demo video and keep live tab awake
+- [ ] **Not executed in this session:** Live visual browser click-through (browser subagent quota-limited)
